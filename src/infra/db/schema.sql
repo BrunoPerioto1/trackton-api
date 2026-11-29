@@ -134,6 +134,10 @@ ALTER TABLE betting_houses ADD COLUMN IF NOT EXISTS website_url TEXT;
 ALTER TABLE betting_houses ADD COLUMN IF NOT EXISTS regulation TEXT NOT NULL DEFAULT 'federal'
   CHECK (regulation IN ('federal', 'offshore'));
 
+-- Site só abre com VPN (bloqueado no BR) / aceita depósito e saque em cripto.
+ALTER TABLE betting_houses ADD COLUMN IF NOT EXISTS requires_vpn BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE betting_houses ADD COLUMN IF NOT EXISTS accepts_crypto BOOLEAN NOT NULL DEFAULT false;
+
 -- Avatar da casa (bytes da imagem); logo_updated_at versiona a URL.
 ALTER TABLE betting_houses ADD COLUMN IF NOT EXISTS logo BYTEA;
 ALTER TABLE betting_houses ADD COLUMN IF NOT EXISTS logo_mime TEXT;

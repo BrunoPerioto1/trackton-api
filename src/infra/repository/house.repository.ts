@@ -63,10 +63,19 @@ export class HouseRepository {
     aliases: string[] = [],
     websiteUrl: string | null = null,
     regulation: HouseRegulation = 'federal',
+    flags: { requiresVpn?: boolean; acceptsCrypto?: boolean } = {},
   ) {
     return this.dbWrite
       .insertInto('bettingHouses')
-      .values({ name, aliases, websiteUrl, regulation, isActive: true })
+      .values({
+        name,
+        aliases,
+        websiteUrl,
+        regulation,
+        requiresVpn: flags.requiresVpn ?? false,
+        acceptsCrypto: flags.acceptsCrypto ?? false,
+        isActive: true,
+      })
       .returningAll()
       .executeTakeFirstOrThrow();
   }
@@ -87,10 +96,12 @@ export class HouseRepository {
         'h.aliases as aliases',
         'h.websiteUrl as websiteUrl',
         'h.regulation as regulation',
+        'h.requiresVpn as requiresVpn',
+        'h.acceptsCrypto as acceptsCrypto',
         'h.logoUpdatedAt as logoUpdatedAt',
         eb.fn.count<string>('b.id').as('betCount'),
       ])
-      .groupBy(['h.id', 'h.name', 'h.isActive', 'h.aliases', 'h.websiteUrl', 'h.regulation', 'h.logoUpdatedAt'])
+      .groupBy(['h.id', 'h.name', 'h.isActive', 'h.aliases', 'h.websiteUrl', 'h.regulation', 'h.requiresVpn', 'h.acceptsCrypto', 'h.logoUpdatedAt'])
       .orderBy('h.name', 'asc')
       .execute();
   }
@@ -103,6 +114,8 @@ export class HouseRepository {
       isActive?: boolean;
       websiteUrl?: string | null;
       regulation?: HouseRegulation;
+      requiresVpn?: boolean;
+      acceptsCrypto?: boolean;
     },
   ) {
     return this.dbWrite
@@ -204,6 +217,8 @@ export class HouseRepository {
         'bh.id as houseId',
         'bh.name as houseName',
         'bh.websiteUrl as websiteUrl',
+        'bh.requiresVpn as requiresVpn',
+        'bh.acceptsCrypto as acceptsCrypto',
         eb.fn.coalesce('ba.totalBets', eb.lit(0)).as('totalBets'),
         eb.fn.coalesce('ba.settledBets', eb.lit(0)).as('settledBets'),
         eb.fn.coalesce('ba.totalStake', eb.lit(0)).as('totalStake'),

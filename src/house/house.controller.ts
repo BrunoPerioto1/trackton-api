@@ -1,5 +1,5 @@
-import { Controller, Get, Param, ParseIntPipe, Query, Header, Res } from '@nestjs/common';
-import type { Response } from 'express';
+import { Controller, Get, Param, ParseIntPipe, Query, Header, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import {
   ApiOperation,
   ApiResponse,
@@ -13,6 +13,7 @@ import { HouseFilterRequestDto } from './dto/house.filter.dto';
 import { UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { User } from '../common/decorators/user.decorator';
+import { networkCheck } from '../common/utils/connection-country.util';
 
 @ApiTags('Casas de Aposta')
 @Controller('house')
@@ -58,6 +59,17 @@ export class HouseController {
   // (nao tem userId), entao a casa que um usuario cadastrava entrava na lista
   // de todo mundo — e esta rota so' pedia um token. La' a criacao passa pelo
   // AdminGuard e ainda confere nome/apelido duplicado.
+
+  @Get('network-check')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  // Resposta é da conexão de quem pergunta: nada de cache, nem na CDN.
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'País de saída da conexão do usuário (verificador de VPN)' })
+  @ApiResponse({ status: 200, description: '{ country: "US", abroad: true } — abroad null quando não dá pra saber.' })
+  checkNetwork(@Req() req: Request) {
+    return networkCheck(req.headers);
+  }
 
   @Get('ranking')
   @UseGuards(AuthGuard('jwt'))

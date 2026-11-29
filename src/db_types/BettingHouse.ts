@@ -14,6 +14,8 @@ export default interface BettingHousesTable {
   aliases: ColumnType<string[], string[] | undefined, string[]>;
   websiteUrl: ColumnType<string | null, string | null | undefined, string | null>; // federal: só .bet.br
   regulation: ColumnType<HouseRegulation, HouseRegulation | undefined, HouseRegulation>;
+  requiresVpn: ColumnType<boolean, boolean | undefined, boolean>; // site bloqueado no BR
+  acceptsCrypto: ColumnType<boolean, boolean | undefined, boolean>; // depósito/saque em cripto
   logo: ColumnType<Buffer | null, Buffer | null | undefined, Buffer | null>;
   logoMime: ColumnType<string | null, string | null | undefined, string | null>;
   logoUpdatedAt: ColumnType<Date | null, Date | null | undefined, Date | null>;

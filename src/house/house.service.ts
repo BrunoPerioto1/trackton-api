@@ -34,6 +34,8 @@ export class HouseService {
         houseId: row.houseId,
         houseName: row.houseName,
         websiteUrl: row.websiteUrl ?? null,
+        requiresVpn: Boolean(row.requiresVpn),
+        acceptsCrypto: Boolean(row.acceptsCrypto),
         totalBets: Number(row.totalBets),
         settledBets: Number(row.settledBets),
         totalStake: Number(row.totalStake),

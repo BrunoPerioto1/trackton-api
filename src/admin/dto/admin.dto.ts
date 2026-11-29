@@ -127,6 +127,22 @@ export class CreateAdminHouseDTO {
   @IsOptional()
   @IsIn(HOUSE_REGULATIONS as unknown as string[])
   regulation?: HouseRegulation;
+
+  @ApiProperty({
+    required: false,
+    description: 'Site só abre com VPN (bloqueado no Brasil). Padrão false.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requiresVpn?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description: 'Aceita depósito/saque em criptomoeda. Padrão false.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  acceptsCrypto?: boolean;
 }
 
 export class UpdateAdminHouseDTO extends PartialType(CreateAdminHouseDTO) {

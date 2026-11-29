@@ -101,7 +101,10 @@ export class AdminService {
     const regulation = dto.regulation ?? 'federal';
     const websiteUrl = normalizeHouseUrl(dto.websiteUrl, regulation);
 
-    const created = await this.houseRepository.createHouse(name, aliases, websiteUrl, regulation);
+    const created = await this.houseRepository.createHouse(name, aliases, websiteUrl, regulation, {
+      requiresVpn: dto.requiresVpn,
+      acceptsCrypto: dto.acceptsCrypto,
+    });
     return { ...toAdminHouse(created), betCount: 0 };
   }
 
@@ -116,6 +119,8 @@ export class AdminService {
       isActive?: boolean;
       websiteUrl?: string | null;
       regulation?: HouseRegulation;
+      requiresVpn?: boolean;
+      acceptsCrypto?: boolean;
     } = {};
 
     if (dto.name !== undefined) {
@@ -129,6 +134,8 @@ export class AdminService {
     }
 
     if (dto.isActive !== undefined) update.isActive = dto.isActive;
+    if (dto.requiresVpn !== undefined) update.requiresVpn = dto.requiresVpn;
+    if (dto.acceptsCrypto !== undefined) update.acceptsCrypto = dto.acceptsCrypto;
     // Trocar a regulação revalida o site que já está gravado: casa que vira
     // federal com link .com, ou offshore com .bet.br, é recusada.
     if (dto.regulation !== undefined) update.regulation = dto.regulation;
