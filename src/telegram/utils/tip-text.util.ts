@@ -65,8 +65,9 @@ const URL_ONLY_LINE = /^\s*(https?:\/\/\S+)\s*$/;
 // Linhas que o Planilhar/Editar releem: nunca saem, nem vazias ("🆚 —").
 const KEEP_LINE = /^\s*(🏠|🆚|⚽|📌|🏷)/u;
 const DROP_LINES: RegExp[] = [
-  /^.*🚦.*\?\?/, // limite desconhecido ("US$??,00")
+  /^.*(🚦|Limite da aposta).*\?\?/, // limite desconhecido ("US$??,00")
   /^[^\w\n]{0,6}US\$\s*[\d.,]+\s*\(R\$[^)]*\)\s*$/, // stake do canal: não é a do usuário
+  /^[^\w\n]{0,6}R\$\s*[\d.,]+\s*$/, // idem, só em R$ (SOBRECARGA)
   /^[^\w\n]{0,6}Não\s*$/, // 🆓 Não
   /^[^\w\n]{0,8}ADM:/i,
   /^[^\p{L}\p{N}\n]{1,8}$/u, // emoji sozinho (🔮, 🏆 vazios)
@@ -84,9 +85,23 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   text: string,
   entities: E[] | undefined,
 ): { text: string; entities: E[] | undefined } {
-  if (/\b(SOBRECARGA|AVISO)\b/i.test(text) || !/🏷/.test(text)) return { text, entities };
+  const aviso = /\b(SOBRECARGA|AVISO)\b/i.test(text);
+  if (!aviso && !/🏷/.test(text)) return { text, entities };
 
   const lines = text.split('\n');
+  // SOBRECARGA/AVISO é lido pela posição: marcador + 5 linhas não vazias
+  // (casa, jogo, esporte, mercado, odd). Até aí não se mexe; % e odd justa
+  // ficam em linha própria (a odd posicional tem que ser só o número).
+  let protectedUntil = -1;
+  if (aviso) {
+    const marker = lines.findIndex((l) => /\b(SOBRECARGA|AVISO)\b/i.test(l));
+    let seen = 0;
+    for (let i = marker + 1; i < lines.length && seen < 5; i++) {
+      if (lines[i].trim()) seen++;
+      protectedUntil = i;
+    }
+    if (seen < 5) return { text, entities };
+  }
   const starts: number[] = [];
   let pos = 0;
   for (const l of lines) {
@@ -94,15 +109,16 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     pos += l.length + 1;
   }
 
-  const pctIdx = lines.findIndex((l) => PERCENT_LINE.test(l));
-  const justaIdx = lines.findIndex((l) => JUSTA_LINE.test(l));
-  const oddIdx = lines.findIndex((l) => /🏷/.test(l));
+  const pctIdx = aviso ? -1 : lines.findIndex((l) => PERCENT_LINE.test(l));
+  const justaIdx = aviso ? -1 : lines.findIndex((l) => JUSTA_LINE.test(l));
+  const oddIdx = aviso ? -1 : lines.findIndex((l) => /🏷/.test(l));
 
   // null = corta; string = troca; undefined = igual
   const out: (string | null | undefined)[] = lines.map(() => undefined);
   const extra: { line: number; entity: E }[] = [];
 
   lines.forEach((l, i) => {
+    if (i <= protectedUntil) return;
     if (i === pctIdx || i === justaIdx) out[i] = null;
     else if (!KEEP_LINE.test(l) && DROP_LINES.some((re) => re.test(l))) out[i] = null;
     else if (URL_ONLY_LINE.test(l)) {

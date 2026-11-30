@@ -64,8 +64,16 @@ describe('compactTipText', () => {
     expect(extractLimitFromText(r.text)).toBe(extractLimitFromText(t));
   });
 
-  it('SOBRECARGA passa intacta', () => {
-    const t = 'SOBRECARGA\n\nStake.com\nA x B\nFutebol\nM\n5.70\nADM: FishBot';
-    expect(compactTipText(t, undefined).text).toBe(t);
+  it('SOBRECARGA: mexe só depois das 5 linhas posicionais', () => {
+    const t = ['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5', '1.84',
+      'Limite da aposta: R$??,00', '4,70%', 'R$470,00', 'Não', '', 'ADM: victylty', '30/11/2026 22h00', 'NBA', '',
+      'https://cloudbet.cloud/go/x', '', '1,81 stake https://stake.com/y', '', 'Odd justa: 1.589', '',
+      '📊 Odd mudou? Clique AQUI e calcule quanto vale.'].join('\n');
+    const r = compactTipText(t, undefined);
+    expect(r.text).toBe(['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5', '1.84',
+      '4,70%', '', '30/11/2026 22h00', 'NBA', '', '🔗 Abrir na casa', '', '1,81 stake https://stake.com/y', '',
+      'Odd justa: 1.589'].join('\n'));
+    for (const f of [extractHouseFromText, extractGameFromText, extractSportFromText, extractMarketFromText, extractOddFromText, extractPercent])
+      expect(f(r.text)).toEqual(f(t));
   });
 });
