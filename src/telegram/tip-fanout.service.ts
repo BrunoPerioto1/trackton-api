@@ -61,14 +61,9 @@ export class TipFanoutService {
     return {
       inline_keyboard: [
         [
-          {
-            text: '📊 Enviar ao Planilhador',
-            callback_data: `planilhar${suffix}`,
-          },
-        ],
-        [
+          { text: '✅ Planilhar', callback_data: `planilhar${suffix}` },
           { text: '✏️ Editar', callback_data: `editar${suffix}` },
-          { text: '❌ Aposta Caiu', callback_data: `aposta_caiu${suffix}` },
+          { text: '❌ Caiu', callback_data: `aposta_caiu${suffix}` },
         ],
       ],
     };
