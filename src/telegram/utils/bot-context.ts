@@ -1,5 +1,5 @@
 import type { Context } from 'telegraf';
-import type { InlineKeyboardMarkup, Message } from 'telegraf/types';
+import type { InlineKeyboardMarkup, Message, MessageEntity } from 'telegraf/types';
 
 // O contexto do Telegraf é uma união de todo tipo de update. Os handlers do
 // bot eram `ctx: any`, e qualquer erro de nome de campo só aparecia em
@@ -43,6 +43,8 @@ export interface CallbackMessage {
   chat: { id: number };
   text?: string;
   caption?: string;
+  entities?: MessageEntity[];
+  caption_entities?: MessageEntity[];
   photo?: unknown[];
   reply_to_message?: Message & { voice?: unknown; audio?: unknown; photo?: unknown[]; caption?: string; from?: { id: number } };
   reply_markup?: InlineKeyboardMarkup;

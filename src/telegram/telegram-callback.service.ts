@@ -6,7 +6,8 @@ import { TipFanoutService } from './tip-fanout.service';
 import { PendentesService } from './pendentes.service';
 import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { EDIT_PROMPT_INSTRUCTIONS } from './messages.const';
-import { escapeHtml } from './utils/tip-text.util';
+import type { InlineKeyboardMarkup, MessageEntity } from 'telegraf/types';
+import { escapeHtml, withPrefix, withoutPrefix, type Body } from './utils/tip-text.util';
 import {
   extractGameFromText,
   extractHouseFromText,
@@ -69,6 +70,15 @@ export class TelegramCallbackService {
     const msg = callbackMessage(ctx);
     const text: string | undefined = msg?.text ?? msg?.caption;
     const isMedia = !!msg?.photo;
+    const body: Body<MessageEntity> = {
+      text: text ?? '',
+      entities: msg?.entities ?? msg?.caption_entities,
+    };
+    // Reescreve a mensagem do clique mantendo links e negrito.
+    const editBody = (b: Body<MessageEntity>, reply_markup: InlineKeyboardMarkup) =>
+      isMedia
+        ? ctx.editMessageCaption(b.text, { caption_entities: b.entities, reply_markup })
+        : ctx.editMessageText(b.text, { entities: b.entities, reply_markup });
     const { action, args } = parseCallbackAction(callbackData(ctx) ?? '');
     const fromId = senderId(ctx);
     const tipId = args[0] ?? null;
@@ -152,9 +162,10 @@ export class TelegramCallbackService {
             linkTipId,
             'planilhado',
           );
-        const novoTexto = vinculado
-          ? `✅ PLANILHADO (pendência vinculada)\n\n${text}`
-          : `✅ PLANILHADO\n\n${text}`;
+        const novo = withPrefix(
+          body,
+          vinculado ? '✅ PLANILHADO (pendência vinculada)\n\n' : '✅ PLANILHADO\n\n',
+        );
         const doneKeyboard = vinculado
           ? {
               inline_keyboard: [
@@ -172,12 +183,7 @@ export class TelegramCallbackService {
                 [{ text: '✅ Planilhado', callback_data: 'done' }],
               ],
             };
-        if (isMedia)
-          await ctx.editMessageCaption(novoTexto, {
-            reply_markup: doneKeyboard,
-          });
-        else
-          await ctx.editMessageText(novoTexto, { reply_markup: doneKeyboard });
+        await editBody(novo, doneKeyboard);
         await ctx.answerCbQuery('✅ Planilhado!');
       } catch (err) {
         // O outro clique (em outra instância) já gravou e vai marcar o card.
@@ -219,7 +225,7 @@ export class TelegramCallbackService {
           linkTipId,
           user.id,
         );
-        const restaurado = text.replace(/^✅ PLANILHADO[^\n]*\n\n/, '');
+        const restaurado = withoutPrefix(body, /^✅ PLANILHADO[^\n]*\n\n/);
         const keyboard = {
           inline_keyboard: [
             [
@@ -236,9 +242,7 @@ export class TelegramCallbackService {
             ],
           ],
         };
-        if (isMedia)
-          await ctx.editMessageCaption(restaurado, { reply_markup: keyboard });
-        else await ctx.editMessageText(restaurado, { reply_markup: keyboard });
+        await editBody(restaurado, keyboard);
         await ctx.answerCbQuery(
           removed
             ? '↩️ Aposta removida e pendência de volta.'
@@ -292,25 +296,11 @@ export class TelegramCallbackService {
         await ctx.answerCbQuery('Já marcado.');
         return;
       }
-      const novoTexto = `❌ APOSTA CAIU\n\n${text}`;
       const voltarData = tipId !== null ? `voltar:${tipId}` : 'voltar';
       try {
-        if (isMedia)
-          await ctx.editMessageCaption(novoTexto, {
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: '↩️ Voltar', callback_data: voltarData }],
-              ],
-            },
-          });
-        else
-          await ctx.editMessageText(novoTexto, {
-            reply_markup: {
-              inline_keyboard: [
-                [{ text: '↩️ Voltar', callback_data: voltarData }],
-              ],
-            },
-          });
+        await editBody(withPrefix(body, '❌ APOSTA CAIU\n\n'), {
+          inline_keyboard: [[{ text: '↩️ Voltar', callback_data: voltarData }]],
+        });
         if (tipId !== null) {
           const user = await this.usersService.findByTelegramUserId(
             fromId,
@@ -330,20 +320,11 @@ export class TelegramCallbackService {
         await ctx.answerCbQuery();
         return;
       }
-      const restaurado = text.replace(/^❌ APOSTA CAIU\n\n/, '');
       try {
-        if (isMedia)
-          await ctx.editMessageCaption(restaurado, {
-            reply_markup: this.tipFanoutService.tipsCopyKeyboard(
-              tipId ?? undefined,
-            ),
-          });
-        else
-          await ctx.editMessageText(restaurado, {
-            reply_markup: this.tipFanoutService.tipsCopyKeyboard(
-              tipId ?? undefined,
-            ),
-          });
+        await editBody(
+          withoutPrefix(body, /^❌ APOSTA CAIU\n\n/),
+          this.tipFanoutService.tipsCopyKeyboard(tipId ?? undefined),
+        );
         if (tipId !== null) {
           const user = await this.usersService.findByTelegramUserId(
             fromId,
