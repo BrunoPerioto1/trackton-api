@@ -42,7 +42,7 @@ describe('compactTipText', () => {
       '🏷 1.95 · +1,13% · justa 1.870',
       '📆 30/11/2026 16h30',
       '',
-      '🔗 Abrir na casa',
+      '🔗 Abrir na Stake.com',
     ].join('\n'));
     expect(extractHouseFromText(r.text)).toBe('Stake.com');
     expect(extractGameFromText(r.text)).toBe('Real Oviedo CF x RC Celta Fortuna');
@@ -54,7 +54,7 @@ describe('compactTipText', () => {
     expect(ents).toHaveLength(2);
     expect(r.text.slice(ents[0].offset, ents[0].offset + ents[0].length)).toBe('Stake.com');
     expect(ents[1]).toMatchObject({ type: 'text_link', url: 'https://stake.com/pt/sports/x' });
-    expect(r.text.slice(ents[1].offset, ents[1].offset + ents[1].length)).toBe('🔗 Abrir na casa');
+    expect(r.text.slice(ents[1].offset, ents[1].offset + ents[1].length)).toBe('🔗 Abrir na Stake.com');
   });
 
   it('mantém o limite com valor', () => {
@@ -71,7 +71,7 @@ describe('compactTipText', () => {
       '📊 Odd mudou? Clique AQUI e calcule quanto vale.'].join('\n');
     const r = compactTipText(t, undefined);
     expect(r.text).toBe(['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5', '1.84',
-      '4,70%', '', '30/11/2026 22h00', 'NBA', '', '🔗 Abrir na casa', '', '1,81 stake https://stake.com/y', '',
+      '4,70%', '', '30/11/2026 22h00', 'NBA', '', '🔗 Abrir na Cloudbet', '', '1,81 stake 🔗 Abrir na Stake', '',
       'Odd justa: 1.589'].join('\n'));
     for (const f of [extractHouseFromText, extractGameFromText, extractSportFromText, extractMarketFromText, extractOddFromText, extractPercent])
       expect(f(r.text)).toEqual(f(t));
