@@ -1,4 +1,34 @@
-import { compactTipText } from './tip-text.util';
+import { compactTipText, remapEntities, siteName, withPrefix, withoutPrefix } from './tip-text.util';
+
+describe('links após os botões', () => {
+  const body = { text: '🏠 Stake.com\n🔗 Abrir na Stake', entities: [{ type: 'text_link', offset: 13, length: 17, url: 'u' }] };
+  const slice = (b: { text: string; entities?: { offset: number; length: number }[] }) =>
+    b.entities!.map((e) => b.text.slice(e.offset, e.offset + e.length));
+
+  it('prefixo de status anda com os links, e volta', () => {
+    const p = withPrefix(body, '✅ PLANILHADO\n\n');
+    expect(slice(p)).toEqual(['🔗 Abrir na Stake']);
+    expect(withoutPrefix(p, /^✅ PLANILHADO[^\n]*\n\n/)).toEqual(body);
+  });
+
+  it('editar realinha link e negrito da 🎯', () => {
+    const old = {
+      text: '🏷 1.95\n🔗 Abrir na Stake\n\n🎯 Recomendação de aposta: R$ 44,07',
+      entities: [
+        { type: 'text_link', offset: 8, length: 17, url: 'u' },
+        { type: 'bold', offset: 27, length: 36 },
+      ],
+    };
+    const novo = '🏷 2.10\n🔗 Abrir na Stake\n\n🎯 Recomendação de aposta: R$ 120,50';
+    const r = remapEntities(old, novo);
+    expect(slice({ text: novo, entities: r })).toEqual(['🔗 Abrir na Stake', '🎯 Recomendação de aposta: R$ 120,50']);
+  });
+
+  it('nome do site com terminação composta', () => {
+    expect(siteName('https://stake.bet.br/x')).toBe('Stake');
+    expect(siteName('https://cloudbet.cloud/x')).toBe('Cloudbet');
+  });
+});
 import {
   extractGameFromText, extractHouseFromText, extractLimitFromText, extractMarketFromText,
   extractOddFromText, extractPercent, extractSportFromText,

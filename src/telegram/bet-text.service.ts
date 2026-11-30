@@ -38,6 +38,8 @@ import {
 } from '../common/rate-limit/rate-limit.service';
 import type { Message } from 'telegraf/types';
 import { errorArgs } from '../common/utils/log';
+import type { MessageEntity } from 'telegraf/types';
+import { remapEntities } from './utils/tip-text.util';
 import { AiQuotaService } from '../users/ai-quota.service';
 import { FREE_AI_PER_DAY, isPro } from '../users/plan';
 import { frontUrl } from '../common/utils/front-url';
@@ -789,6 +791,9 @@ export class BetTextService {
     // Resposta a um prompt do bot: sempre vem de um chat.
     const chatId = ctx.chat!.id;
     try {
+      // O prompt só carrega o texto: links ("🔗 Abrir na …") e negrito vêm da
+      // cópia entregue salva, realinhados pro texto editado.
+      const entities = await this.editedEntities(ctx, tipId, novoTexto);
       if (isMedia) {
         await ctx.telegram.editMessageCaption(
           chatId,
@@ -796,6 +801,7 @@ export class BetTextService {
           undefined,
           novoTexto,
           {
+            caption_entities: entities,
             reply_markup: this.tipFanoutService.tipsCopyKeyboard(tipId),
           },
         );
@@ -806,13 +812,14 @@ export class BetTextService {
           undefined,
           novoTexto,
           {
+            entities,
             reply_markup: this.tipFanoutService.tipsCopyKeyboard(tipId),
           },
         );
       }
       const salvo =
         tipId === undefined ||
-        (await this.saveEditedDelivery(ctx, tipId, originalMessageId, isMedia, novoTexto));
+        (await this.saveEditedDelivery(ctx, tipId, originalMessageId, isMedia, novoTexto, entities));
       await ctx.reply(
         salvo
           ? '✅ Aposta atualizada!'
@@ -827,20 +834,39 @@ export class BetTextService {
 
   // O Planilhar do /pendentes e a tela de Tips leem a cópia entregue salva, não
   // a mensagem: sem gravar a edição, eles planilhavam a odd e a stake de antes.
-  // Sem entidades: a mensagem editada perdeu a formatação, e os offsets antigos
-  // não batem mais com o texto.
+  private async editedEntities(
+    ctx: BotContext,
+    tipId: number | undefined,
+    newText: string,
+  ): Promise<MessageEntity[] | undefined> {
+    if (tipId === undefined || !this.tipsService) return undefined;
+    try {
+      const user = await this.usersService.findByTelegramUserId(senderId(ctx));
+      const d = user && (await this.tipsService.findDelivery(tipId, user.id));
+      if (!d?.entities) return undefined;
+      const raw: unknown = typeof d.entities === 'string' ? JSON.parse(d.entities) : d.entities;
+      if (!Array.isArray(raw)) return undefined;
+      return remapEntities({ text: d.text, entities: raw as MessageEntity[] }, newText);
+    } catch (err) {
+      this.logger.warn(...errorArgs(`Sem links na edição da tip ${tipId}`, err));
+      return undefined;
+    }
+  }
+
+  // Entidades já realinhadas pro texto editado (editedEntities).
   private async saveEditedDelivery(
     ctx: BotContext,
     tipId: number,
     messageId: number,
     hasMedia: boolean,
     text: string,
+    entities: MessageEntity[] | undefined,
   ): Promise<boolean> {
     if (!this.tipsService) return true;
     try {
       const user = await this.usersService.findByTelegramUserId(senderId(ctx));
       if (!user) return true;
-      await this.tipsService.saveDelivery({ tipId, userId: user.id, messageId, hasMedia, text, entities: null });
+      await this.tipsService.saveDelivery({ tipId, userId: user.id, messageId, hasMedia, text, entities: entities ?? null });
       return true;
     } catch (err) {
       this.logger.error(...errorArgs(`Erro ao guardar a edição da tip ${tipId}`, err));

@@ -76,7 +76,10 @@ export function siteName(url: string, house?: string): string {
   } catch {
     return 'casa';
   }
-  const base = host.split('.').slice(-2)[0];
+  // "stake.bet.br" / "x.com.br": pula as terminações compostas.
+  const parts = host.split('.');
+  const sld = /^(com|bet|net|org|gov|co)$/.test(parts[parts.length - 2] ?? '') && parts.length > 2;
+  const base = parts[parts.length - (sld ? 3 : 2)] ?? host;
   const h = house?.toLowerCase().split(/[\s.]/)[0];
   if (house && h && h.length >= 3 && host.includes(h)) return house;
   return base.charAt(0).toUpperCase() + base.slice(1);
@@ -214,4 +217,65 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   newEntities.sort((x, y) => x.offset - y.offset);
 
   return { text: parts.join('\n'), entities: entities || extra.length ? newEntities : entities };
+}
+
+/** Texto + links/negrito, como o Telegram guarda. */
+export interface Body<E extends PositionedEntity = PositionedEntity> {
+  text: string;
+  entities?: E[];
+}
+
+// Os botões reescrevem a mensagem com um status no topo ("✅ PLANILHADO",
+// "❌ APOSTA CAIU"). Editar só com texto apaga os links embutidos e o negrito,
+// então as entidades andam junto, deslocadas pelo prefixo.
+export function withPrefix<E extends PositionedEntity>(body: Body<E>, prefix: string): Body<E> {
+  return {
+    text: prefix + body.text,
+    entities: body.entities?.map((e) => ({ ...e, offset: e.offset + prefix.length })),
+  };
+}
+
+export function withoutPrefix<E extends PositionedEntity>(body: Body<E>, re: RegExp): Body<E> {
+  const m = body.text.match(re);
+  if (!m || m.index !== 0) return body;
+  const n = m[0].length;
+  return {
+    text: body.text.slice(n),
+    entities: body.entities
+      ?.filter((e) => e.offset >= n)
+      .map((e) => ({ ...e, offset: e.offset - n })),
+  };
+}
+
+/**
+ * Leva as entidades de um texto pra outro parecido (o Editar troca odd,
+ * limite, casa e a 🎯). Cada entidade é procurada pelo trecho que cobria;
+ * se o trecho mudou mas começava uma linha (o negrito da 🎯), cobre a linha
+ * nova que começa igual. O que não achar fica de fora.
+ */
+export function remapEntities<E extends PositionedEntity>(old: Body<E>, newText: string): E[] {
+  const out: E[] = [];
+  let cursor = 0;
+  for (const e of [...(old.entities ?? [])].sort((a, b) => a.offset - b.offset)) {
+    const piece = old.text.slice(e.offset, e.offset + e.length);
+    let at = newText.indexOf(piece, cursor);
+    let length = e.length;
+    if (at === -1 && (e.offset === 0 || old.text[e.offset - 1] === '\n')) {
+      const head = piece.slice(0, 12);
+      const m = newText.slice(cursor).search(new RegExp('(^|\\n)' + escapeRegExp(head)));
+      if (m !== -1) {
+        at = cursor + m + (newText[cursor + m] === '\n' ? 1 : 0);
+        const end = newText.indexOf('\n', at);
+        length = (end === -1 ? newText.length : end) - at;
+      }
+    }
+    if (at === -1) continue;
+    out.push({ ...e, offset: at, length });
+    cursor = at;
+  }
+  return out;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
 }
