@@ -262,21 +262,21 @@ export class TelegramCallbackService {
       const currentLimit = extractLimitFromText(text);
       const currentHouse = extractHouseFromText(text);
       const header = `✏️ Editar aposta #${msg!.message_id}|${isMedia ? 'p' : 't'}|${tipId ?? ''}`;
-      const preamble = `${header}\n🏷 Odd atual: ${currentOdd ?? '?'}\n🚦 Limite atual: ${currentLimit ?? '?'}\n🏠 Casa atual: ${currentHouse ?? '?'}\n${EDIT_PROMPT_INSTRUCTIONS}\n\n`;
+      const preamble = `${header}\n🏠 ${currentHouse ?? '?'}  ·  🏷 ${currentOdd ?? '?'}  ·  🚦 ${currentLimit ?? 'sem limite'}\n${EDIT_PROMPT_INSTRUCTIONS}\n\n`;
       await ctx.answerCbQuery();
       try {
         await ctx.reply(
           `${preamble}<blockquote expandable>${escapeHtml(text)}</blockquote>`,
           {
             parse_mode: 'HTML',
-            reply_markup: { force_reply: true },
+            reply_markup: { force_reply: true, input_field_placeholder: 'ex.: 3.50 ou limite 60' },
             link_preview_options: { is_disabled: true },
           },
         );
       } catch (err) {
         this.logger.error(...errorArgs('⚠️ Falha ao mandar prompt de edição com blockquote, caindo pra texto simples', err));
         await ctx.reply(`${preamble}${text}`, {
-          reply_markup: { force_reply: true },
+          reply_markup: { force_reply: true, input_field_placeholder: 'ex.: 3.50 ou limite 60' },
           link_preview_options: { is_disabled: true },
         });
       }

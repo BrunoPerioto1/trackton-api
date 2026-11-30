@@ -58,3 +58,112 @@ export function stripBoilerplateParagraphs<E extends PositionedEntity>(
 
   return { text: newText, entities: newEntities };
 }
+
+const PERCENT_LINE = /^[^\n%\d]{0,6}(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*%[ \t]*$/;
+const JUSTA_LINE = /^\s*Odd justa:\s*([\d.,]+)\s*$/i;
+const URL_ONLY_LINE = /^\s*(https?:\/\/\S+)\s*$/;
+// Linhas que o Planilhar/Editar releem: nunca saem, nem vazias ("🆚 —").
+const KEEP_LINE = /^\s*(🏠|🆚|⚽|📌|🏷)/u;
+const DROP_LINES: RegExp[] = [
+  /^.*🚦.*\?\?/, // limite desconhecido ("US$??,00")
+  /^[^\w\n]{0,6}US\$\s*[\d.,]+\s*\(R\$[^)]*\)\s*$/, // stake do canal: não é a do usuário
+  /^[^\w\n]{0,6}Não\s*$/, // 🆓 Não
+  /^[^\w\n]{0,8}ADM:/i,
+  /^[^\p{L}\p{N}\n]{1,8}$/u, // emoji sozinho (🔮, 🏆 vazios)
+  /Odd mudou\?/i, // o site pega a calculadora do texto do canal
+];
+
+/**
+ * Enxuga a cópia da tip que vai pro usuário. Mantém intactas as linhas que o
+ * Planilhar/Editar releem (🏠 🆚 ⚽ 📌 🏷 🚦 com valor); junta % e odd justa
+ * na linha da odd, troca URL crua por "🔗 Abrir na casa" e corta o resto.
+ * SOBRECARGA/AVISO é posicional: passa sem mexer. Entidades das linhas que
+ * ficaram iguais são realinhadas; as das linhas mexidas/cortadas somem.
+ */
+export function compactTipText<E extends PositionedEntity & { type: string; url?: string }>(
+  text: string,
+  entities: E[] | undefined,
+): { text: string; entities: E[] | undefined } {
+  if (/\b(SOBRECARGA|AVISO)\b/i.test(text) || !/🏷/.test(text)) return { text, entities };
+
+  const lines = text.split('\n');
+  const starts: number[] = [];
+  let pos = 0;
+  for (const l of lines) {
+    starts.push(pos);
+    pos += l.length + 1;
+  }
+
+  const pctIdx = lines.findIndex((l) => PERCENT_LINE.test(l));
+  const justaIdx = lines.findIndex((l) => JUSTA_LINE.test(l));
+  const oddIdx = lines.findIndex((l) => /🏷/.test(l));
+
+  // null = corta; string = troca; undefined = igual
+  const out: (string | null | undefined)[] = lines.map(() => undefined);
+  const extra: { line: number; entity: E }[] = [];
+
+  lines.forEach((l, i) => {
+    if (i === pctIdx || i === justaIdx) out[i] = null;
+    else if (!KEEP_LINE.test(l) && DROP_LINES.some((re) => re.test(l))) out[i] = null;
+    else if (URL_ONLY_LINE.test(l)) {
+      const url = l.match(URL_ONLY_LINE)![1];
+      const prev = lines[i - 1] ?? '';
+      const alt = prev.match(/^\s*ALT:\s*([^@·\n]+?)\s*(@|·|$)/i);
+      const label = alt ? `🔗 Abrir na ${alt[1].trim()}` : '🔗 Abrir na casa';
+      out[i] = label;
+      extra.push({ line: i, entity: { type: 'text_link', offset: 0, length: label.length, url } as E });
+    }
+  });
+  if (oddIdx !== -1) {
+    const parts = [lines[oddIdx].trimEnd()];
+    if (pctIdx !== -1) parts.push(`+${lines[pctIdx].match(PERCENT_LINE)![1]}%`);
+    if (justaIdx !== -1) parts.push(`justa ${lines[justaIdx].match(JUSTA_LINE)![1]}`);
+    if (parts.length > 1) out[oddIdx] = parts.join(' · ');
+  }
+
+  // Linha em branco repetida (ou no começo/fim) depois dos cortes.
+  const kept: number[] = [];
+  lines.forEach((l, i) => {
+    if (out[i] === null) return;
+    const content = out[i] ?? l;
+    const prev = kept.length ? (out[kept[kept.length - 1]] ?? lines[kept[kept.length - 1]]) : '';
+    if (!content.trim() && (!kept.length || !prev.trim())) {
+      out[i] = null;
+      return;
+    }
+    kept.push(i);
+  });
+  while (kept.length && !(out[kept[kept.length - 1]] ?? lines[kept[kept.length - 1]]).trim()) {
+    out[kept.pop()!] = null;
+  }
+
+  const newStart = new Map<number, number>();
+  const parts: string[] = [];
+  let np = 0;
+  for (const i of kept) {
+    newStart.set(i, np);
+    const content = out[i] ?? lines[i];
+    parts.push(content);
+    np += content.length + 1;
+  }
+
+  const lineOf = (offset: number) => {
+    let i = 0;
+    while (i + 1 < starts.length && starts[i + 1] <= offset) i++;
+    return i;
+  };
+  const newEntities: E[] = [];
+  for (const e of entities ?? []) {
+    const a = lineOf(e.offset);
+    const b = lineOf(Math.max(e.offset, e.offset + e.length - 1));
+    let ok = true;
+    for (let i = a; i <= b; i++) if (out[i] !== undefined || !newStart.has(i)) ok = false;
+    if (ok) newEntities.push({ ...e, offset: e.offset - starts[a] + newStart.get(a)! });
+  }
+  for (const { line, entity } of extra) {
+    if (newStart.has(line)) newEntities.push({ ...entity, offset: newStart.get(line)! });
+  }
+  newEntities.sort((x, y) => x.offset - y.offset);
+
+  return { text: parts.join('\n'), entities: entities || extra.length ? newEntities : entities };
+}

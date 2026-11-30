@@ -8,11 +8,9 @@ import { frontUrl } from '../common/utils/front-url';
 // pra não poluir a tela, mas o conteúdo puro continua ali pra reconstruir.
 export const EDIT_PROMPT_HEADER_RE = /^✏️ Editar aposta #(\d+)\|(t|p)\|(\d*)\n/;
 export const EDIT_PROMPT_INSTRUCTIONS =
-  'Digite o que quer mudar (um de cada vez):\n' +
-  '• odd 3.50\n' +
-  '• limite 60\n' +
-  '• casa Superbet Brasil\n' +
-  '• 3.50 60 (odd + limite juntos)';
+  'Responda só com o que mudou:\n' +
+  '3.50 → odd  ·  3.50 60 → odd e limite\n' +
+  'limite 60  ·  casa Superbet';
 
 // Função, não constante: o endereço do front vem de env (FRONT_URL), lida
 // na hora de responder e não no import do arquivo.
