@@ -14,6 +14,7 @@ import {
 } from './utils/tip-extractors.util';
 import {
   TIP_BOILERPLATE_PATTERNS,
+  compactTipText,
   stripBoilerplateParagraphs,
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
@@ -187,6 +188,8 @@ export class TipFanoutService {
     // undefined = não resolvida ainda (reenvio avulso); null = tip sem casa cadastrada.
     house?: HouseAccessRules | null,
   ) {
+    // Cópia enxuta: corta o que ninguém relê (ADM, 🆓, limite "??", URL crua…).
+    ({ text: baseText, entities: baseEntities } = compactTipText(baseText, baseEntities));
     let outgoingText = baseText;
     let outgoingEntities: MessageEntity[] | undefined = baseEntities;
     // NUMERIC do Postgres volta como string via pg — mesmo pra uma tip que
