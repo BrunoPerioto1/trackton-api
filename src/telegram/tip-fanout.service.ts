@@ -61,7 +61,7 @@ export class TipFanoutService {
     return {
       inline_keyboard: [
         [
-          { text: '✅ Planilhar', callback_data: `planilhar${suffix}` },
+          { text: 'Planilhar', callback_data: `planilhar${suffix}` },
           { text: '✏️ Editar', callback_data: `editar${suffix}` },
           { text: '❌ Caiu', callback_data: `aposta_caiu${suffix}` },
         ],

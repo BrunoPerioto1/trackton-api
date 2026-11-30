@@ -62,11 +62,31 @@ export function stripBoilerplateParagraphs<E extends PositionedEntity>(
 const PERCENT_LINE = /^[^\n%\d]{0,6}(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*%[ \t]*$/;
 const JUSTA_LINE = /^\s*Odd justa:\s*([\d.,]+)\s*$/i;
 const URL_ONLY_LINE = /^\s*(https?:\/\/\S+)\s*$/;
+const URL_ANY = /https?:\/\/\S+/;
+
+/**
+ * Nome curto do site pro rótulo do link: a casa da tip quando o domínio é
+ * dela ("overtimemarkets.xyz" + 🏠 Overtime → "Overtime"), senão o nome do
+ * domínio com maiúscula ("cloudbet.cloud" → "Cloudbet").
+ */
+export function siteName(url: string, house?: string): string {
+  let host: string;
+  try {
+    host = new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'casa';
+  }
+  const base = host.split('.').slice(-2)[0];
+  const h = house?.toLowerCase().split(/[\s.]/)[0];
+  if (house && h && h.length >= 3 && host.includes(h)) return house;
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
 // Linhas que o Planilhar/Editar releem: nunca saem, nem vazias ("🆚 —").
 const KEEP_LINE = /^\s*(🏠|🆚|⚽|📌|🏷)/u;
 const DROP_LINES: RegExp[] = [
-  /^.*🚦.*\?\?/, // limite desconhecido ("US$??,00")
+  /^.*(🚦|Limite da aposta).*\?\?/, // limite desconhecido ("US$??,00")
   /^[^\w\n]{0,6}US\$\s*[\d.,]+\s*\(R\$[^)]*\)\s*$/, // stake do canal: não é a do usuário
+  /^[^\w\n]{0,6}R\$\s*[\d.,]+\s*$/, // idem, só em R$ (SOBRECARGA)
   /^[^\w\n]{0,6}Não\s*$/, // 🆓 Não
   /^[^\w\n]{0,8}ADM:/i,
   /^[^\p{L}\p{N}\n]{1,8}$/u, // emoji sozinho (🔮, 🏆 vazios)
@@ -84,9 +104,23 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   text: string,
   entities: E[] | undefined,
 ): { text: string; entities: E[] | undefined } {
-  if (/\b(SOBRECARGA|AVISO)\b/i.test(text) || !/🏷/.test(text)) return { text, entities };
+  const aviso = /\b(SOBRECARGA|AVISO)\b/i.test(text);
+  if (!aviso && !/🏷/.test(text)) return { text, entities };
 
   const lines = text.split('\n');
+  // SOBRECARGA/AVISO é lido pela posição: marcador + 5 linhas não vazias
+  // (casa, jogo, esporte, mercado, odd). Até aí não se mexe; % e odd justa
+  // ficam em linha própria (a odd posicional tem que ser só o número).
+  let protectedUntil = -1;
+  if (aviso) {
+    const marker = lines.findIndex((l) => /\b(SOBRECARGA|AVISO)\b/i.test(l));
+    let seen = 0;
+    for (let i = marker + 1; i < lines.length && seen < 5; i++) {
+      if (lines[i].trim()) seen++;
+      protectedUntil = i;
+    }
+    if (seen < 5) return { text, entities };
+  }
   const starts: number[] = [];
   let pos = 0;
   for (const l of lines) {
@@ -94,24 +128,38 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     pos += l.length + 1;
   }
 
-  const pctIdx = lines.findIndex((l) => PERCENT_LINE.test(l));
-  const justaIdx = lines.findIndex((l) => JUSTA_LINE.test(l));
-  const oddIdx = lines.findIndex((l) => /🏷/.test(l));
+  const pctIdx = aviso ? -1 : lines.findIndex((l) => PERCENT_LINE.test(l));
+  const justaIdx = aviso ? -1 : lines.findIndex((l) => JUSTA_LINE.test(l));
+  const oddIdx = aviso ? -1 : lines.findIndex((l) => /🏷/.test(l));
 
   // null = corta; string = troca; undefined = igual
   const out: (string | null | undefined)[] = lines.map(() => undefined);
   const extra: { line: number; entity: E }[] = [];
+  const house = aviso
+    ? lines.slice(lines.findIndex((l) => /\b(SOBRECARGA|AVISO)\b/i.test(l)) + 1).find((l) => l.trim())?.trim()
+    : lines.find((l) => /^\s*🏠/.test(l))?.replace(/^\s*🏠\s*/, '').trim();
 
   lines.forEach((l, i) => {
+    if (i <= protectedUntil) return;
     if (i === pctIdx || i === justaIdx) out[i] = null;
     else if (!KEEP_LINE.test(l) && DROP_LINES.some((re) => re.test(l))) out[i] = null;
-    else if (URL_ONLY_LINE.test(l)) {
-      const url = l.match(URL_ONLY_LINE)![1];
+    else if (URL_ANY.test(l)) {
       const prev = lines[i - 1] ?? '';
-      const alt = prev.match(/^\s*ALT:\s*([^@·\n]+?)\s*(@|·|$)/i);
-      const label = alt ? `🔗 Abrir na ${alt[1].trim()}` : '🔗 Abrir na casa';
-      out[i] = label;
-      extra.push({ line: i, entity: { type: 'text_link', offset: 0, length: label.length, url } as E });
+      const alt = URL_ONLY_LINE.test(l) ? prev.match(/^\s*ALT:\s*([^@·\n]+?)\s*(@|·|$)/i)?.[1].trim() : undefined;
+      // Cada URL vira "🔗 Abrir na <site>"; o texto em volta fica.
+      let content = '';
+      let last = 0;
+      for (const m of l.matchAll(new RegExp(URL_ANY.source, 'g'))) {
+        const label = `🔗 Abrir na ${alt ?? siteName(m[0], house)}`;
+        content += l.slice(last, m.index);
+        extra.push({ line: i, entity: { type: 'text_link', offset: content.length, length: label.length, url: m[0] } as E });
+        content += label;
+        last = m.index! + m[0].length;
+      }
+      const full = content + l.slice(last);
+      const lead = full.length - full.trimStart().length; // trim desloca os links
+      out[i] = full.trim();
+      for (const x of extra) if (x.line === i) x.entity = { ...x.entity, offset: x.entity.offset - lead };
     }
   });
   if (oddIdx !== -1) {
