@@ -80,7 +80,15 @@ describe('compactTipText', () => {
     expect(r.text).toContain('2,69 @2,50 🔗 Abrir na Stake');
     expect(links.map(at)).toEqual(['🔗 Abrir na Cloudbet', '🔗 Abrir na Stake']);
     expect(r.text).not.toContain('Odd justa');
-    expect(r.text).toContain('3,24%');
+    expect(r.text).toContain('\n2.60 · +3,24% · justa 2.153\n');
+    expect(extractOddFromText(r.text)).toBe(2.6);
+    expect(extractPercent(r.text)).toBe(3.24);
+  });
+
+  it('tira o "Limite padrão cadastrado" que o grupo repete', () => {
+    const t = ['🏠 99play', '🆚 A x B', '⚽ Basquete', '📌 Over', '🏷 1.50', '🚦 Limite da aposta: US$8,98 (R$50,00)', '',
+      'Limite padrão cadastrado: R$50,00'].join('\n');
+    expect(compactTipText(t, undefined).text).not.toContain('Limite padrão');
   });
 
   it('enxuga e mantém o que o Planilhar relê', () => {
@@ -126,8 +134,8 @@ describe('compactTipText', () => {
       'https://cloudbet.cloud/go/x', '', '1,81 stake https://stake.com/y', '', 'Odd justa: 1.589', '',
       '📊 Odd mudou? Clique AQUI e calcule quanto vale.'].join('\n');
     const r = compactTipText(t, undefined);
-    expect(r.text).toBe(['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5', '1.84',
-      '4,70%', '', '30/11/2026 22h00', 'NBA', '', '🔗 Abrir na Cloudbet', '', '1,81 stake 🔗 Abrir na Stake'].join('\n'));
+    expect(r.text).toBe(['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5',
+      '1.84 · +4,70% · justa 1.589', '', '30/11/2026 22h00', 'NBA', '', '🔗 Abrir na Cloudbet', '', '1,81 stake 🔗 Abrir na Stake'].join('\n'));
     for (const f of [extractHouseFromText, extractGameFromText, extractSportFromText, extractMarketFromText, extractOddFromText, extractPercent])
       expect(f(r.text)).toEqual(f(t));
   });
