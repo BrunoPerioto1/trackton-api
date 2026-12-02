@@ -16,6 +16,7 @@ import {
   TIP_BOILERPLATE_PATTERNS,
   compactTipText,
   stripBoilerplateParagraphs,
+  tidyLinkEntities,
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
 import { HouseService } from '../house/house.service';
@@ -34,7 +35,7 @@ const bancaDefinida = (stake: number | string | null | undefined) =>
   stake != null && Number(stake) > 0 ? Number(stake) : null;
 
 const NO_BANKROLL_LINE =
-  '🎯 Defina sua banca com /stake VALOR pra receber a recomendação de aposta.';
+  '🎯 Defina a banca: /stake VALOR';
 
 // Tudo que envolve entregar uma tip pro DM individual de cada usuário: o
 // fan-out ao vivo (quando a tip chega no grupo), o reenvio avulso de um item
@@ -123,7 +124,7 @@ export class TipFanoutService {
     // Uma vez por tip: o verificador de acesso só cruza com o perfil de cada um.
     const house = await this.findHouseRules(text);
     const { text: baseText, entities: baseEntities } =
-      stripBoilerplateParagraphs(text, entities, TIP_BOILERPLATE_PATTERNS);
+      stripBoilerplateParagraphs(text, tidyLinkEntities(text, entities), TIP_BOILERPLATE_PATTERNS);
 
     const destinatarios = users.filter(
       (user) =>
@@ -211,7 +212,7 @@ export class TipFanoutService {
         const recommendationValue = recommendedStake
           .toFixed(2)
           .replace('.', ',');
-        const recommendationLine = `🎯 Recomendação de aposta: R$ ${recommendationValue}`;
+        const recommendationLine = `🎯 Apostar R$ ${recommendationValue}`;
         outgoingEntities = [
           ...(baseEntities ?? []),
           {
@@ -226,7 +227,7 @@ export class TipFanoutService {
           const lucroValue = (recommendedStake * odd - recommendedStake)
             .toFixed(2)
             .replace('.', ',');
-          const lucroLine = `💰 Lucro potencial: R$ ${lucroValue}`;
+          const lucroLine = `💰 Lucro R$ ${lucroValue}`;
           outgoingText = `${baseText}\n\n${recommendationLine}\n${lucroLine}`;
           outgoingEntities.push({
             type: 'bold',
@@ -339,7 +340,7 @@ ${accessLine}`;
       stripBoilerplateParagraphs(
         tip.text,
         // Gravadas do próprio update do Telegram (recordTip): são MessageEntity.
-        (tip.entities ?? undefined) as MessageEntity[] | undefined,
+        tidyLinkEntities(tip.text, (tip.entities ?? undefined) as MessageEntity[] | undefined),
         TIP_BOILERPLATE_PATTERNS,
       );
     const limit = extractLimitFromText(tip.text);

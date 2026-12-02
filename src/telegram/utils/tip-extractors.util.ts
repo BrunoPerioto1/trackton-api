@@ -171,12 +171,12 @@ export function extractStakeFromText(text: string): number | null {
 export function extractRecommendedStakeFromText(text: string): number | null {
   return matchMoneyLine(
     text,
-    /^🎯\s*Recomendação de aposta:\s*R?\$?\s*([\d.,]+)/im,
+    /^🎯\s*(?:Recomendação de aposta:|Apostar)\s*R?\$?\s*([\d.,]+)/im,
   );
 }
 
 export function extractPotentialProfitFromText(text: string): number | null {
-  return matchMoneyLine(text, /^💰\s*Lucro potencial:\s*R?\$?\s*([\d.,]+)/im);
+  return matchMoneyLine(text, /^💰\s*Lucro(?: potencial:)?\s*R?\$?\s*([\d.,]+)/im);
 }
 
 /**

@@ -20,6 +20,37 @@ interface PositionedEntity {
   length: number;
 }
 
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+
+/**
+ * Links do canal às vezes chegam com o offset torto ("C" fora e o "\n" do fim
+ * dentro de "🧬 CLONES DA 99play"). Passando do fim da linha, o corte de
+ * parágrafo/linha descartava o link inteiro. Aqui o link solta o espaço/quebra
+ * das pontas e, se começa ou termina no meio de uma palavra, pega ela inteira.
+ */
+export function tidyLinkEntities<E extends PositionedEntity & { type: string }>(
+  text: string,
+  entities: E[] | undefined,
+): E[] | undefined {
+  if (!entities) return entities;
+  const out: E[] = [];
+  for (const e of entities) {
+    if (e.type !== 'text_link' && e.type !== 'url') {
+      out.push(e);
+      continue;
+    }
+    let a = Math.max(0, e.offset);
+    let b = Math.min(text.length, e.offset + e.length);
+    while (a < b && /\s/.test(text[a])) a++;
+    while (b > a && /\s/.test(text[b - 1])) b--;
+    if (a === b) continue;
+    while (a > 0 && WORD_CHAR.test(text[a - 1]) && WORD_CHAR.test(text[a])) a--;
+    while (b < text.length && WORD_CHAR.test(text[b]) && WORD_CHAR.test(text[b - 1])) b++;
+    out.push({ ...e, offset: a, length: b - a });
+  }
+  return out;
+}
+
 // Remove parágrafos inteiros (separados por linha em branco) que batem com
 // algum dos padrões, e realinha as entidades (links, negrito, etc.) dos
 // parágrafos que sobraram pros novos offsets — senão os links dos

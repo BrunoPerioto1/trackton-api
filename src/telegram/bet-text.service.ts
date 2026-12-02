@@ -688,13 +688,13 @@ export class BetTextService {
 
     const money = (value: number) => value.toFixed(2).replace('.', ',');
     let out = text.replace(
-      /^(🎯\s*Recomendação de aposta:\s*R?\$?\s*)[\d.,]+/m,
+      /^(🎯\s*(?:Recomendação de aposta:|Apostar)\s*R?\$?\s*)[\d.,]+/m,
       `$1${money(stake)}`,
     );
     const odd = extractOddFromText(out);
     if (odd !== null)
       out = out.replace(
-        /^(💰\s*Lucro potencial:\s*R?\$?\s*)[\d.,]+/m,
+        /^(💰\s*Lucro(?: potencial:)?\s*R?\$?\s*)[\d.,]+/m,
         `$1${money(stake * odd - stake)}`,
       );
     return out;
