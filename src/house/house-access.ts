@@ -59,13 +59,3 @@ export function checkHouseAccess(
   if (!known) return { status: 'unknown', missing: [], needs: [] };
   return { status: missing.length ? 'blocked' : 'ok', missing, needs };
 }
-
-/** Linha que vai na tip entregue; null = não mostra nada. */
-export function houseAccessLine(result: HouseAccessResult): string | null {
-  if (result.status === 'unknown') return null;
-  if (result.status === 'blocked') {
-    return `⚠️ Precisa de ${result.missing.join(' e ')} pra acessar essa casa`;
-  }
-  // Acessível não ganha linha: só o aviso do que falta aparece na tip.
-  return null;
-}

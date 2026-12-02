@@ -1,4 +1,4 @@
-import { checkHouseAccess, houseAccessLine } from './house-access';
+import { checkHouseAccess } from './house-access';
 
 const user = (hasVpn: boolean, hasCrypto: boolean) => ({ hasVpn, hasCrypto });
 const house = (requiresVpn: boolean | null, acceptsPix: boolean | null, acceptsCrypto: boolean | null) => ({
@@ -45,19 +45,5 @@ describe('checkHouseAccess', () => {
 
   it('sem casa cadastrada não opina', () => {
     expect(checkHouseAccess(null, user(true, true)).status).toBe('unknown');
-  });
-});
-
-describe('houseAccessLine', () => {
-  it('monta a linha da tip', () => {
-    expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(true, true)))).toBeNull();
-    expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(false, true)))).toBe(
-      '⚠️ Precisa de VPN pra acessar essa casa',
-    );
-    expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(false, false)))).toBe(
-      '⚠️ Precisa de VPN e Cripto pra acessar essa casa',
-    );
-    expect(houseAccessLine(checkHouseAccess(house(false, true, null), user(false, false)))).toBeNull();
-    expect(houseAccessLine(checkHouseAccess(null, user(false, false)))).toBeNull();
   });
 });
