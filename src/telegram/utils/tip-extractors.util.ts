@@ -50,7 +50,8 @@ function getAvisoLines(text: string): string[] | null {
 export function extractOddFromText(text: string): number | null {
   if (!text) return null;
   const m = text.match(/🏷\s*([\d]+(?:[.,][\d]+)?)/);
-  const raw = m?.[1] ?? getAvisoLines(text)?.[4];
+  // SOBRECARGA/AVISO: a linha pode vir como "2.60 · +3,24% · justa 2.153".
+  const raw = m?.[1] ?? getAvisoLines(text)?.[4]?.match(/^[\d.,]+/)?.[0];
   if (!raw) return null;
   const val = Number(raw.replace(',', '.'));
   return Number.isFinite(val) && val > 1 ? val : null;

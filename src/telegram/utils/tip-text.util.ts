@@ -125,6 +125,7 @@ const DROP_LINES: RegExp[] = [
   /^[^\w\n]{0,8}ADM:/i,
   /^[^\p{L}\p{N}\n]{1,8}$/u, // emoji sozinho (🔮, 🏆 vazios)
   /Odd mudou\?/i, // o site pega a calculadora do texto do canal
+  /^\s*Limite padrão cadastrado:/i, // repete o 🚦 do grupo
 ];
 
 /**
@@ -162,9 +163,11 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     pos += l.length + 1;
   }
 
-  const pctIdx = aviso ? -1 : lines.findIndex((l) => PERCENT_LINE.test(l));
-  const justaIdx = aviso ? -1 : lines.findIndex((l) => JUSTA_LINE.test(l));
-  const oddIdx = aviso ? -1 : lines.findIndex((l) => /🏷/.test(l));
+  // % e odd justa vão pra linha da odd: no SOBRECARGA/AVISO é a 5ª linha
+  // posicional (os extractors leem o número do começo dela).
+  const pctIdx = lines.findIndex((l, i) => i > protectedUntil && PERCENT_LINE.test(l));
+  const justaIdx = lines.findIndex((l, i) => i > protectedUntil && JUSTA_LINE.test(l));
+  const oddIdx = aviso ? protectedUntil : lines.findIndex((l) => /🏷/.test(l));
 
   // null = corta; string = troca; undefined = igual
   const out: (string | null | undefined)[] = lines.map(() => undefined);
@@ -197,7 +200,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     }
   });
   if (oddIdx !== -1) {
-    const parts = [lines[oddIdx].trimEnd()];
+    const parts = [aviso ? lines[oddIdx].trim() : lines[oddIdx].trimEnd()];
     if (pctIdx !== -1) parts.push(`+${lines[pctIdx].match(PERCENT_LINE)![1]}%`);
     if (justaIdx !== -1) parts.push(`justa ${lines[justaIdx].match(JUSTA_LINE)![1]}`);
     if (parts.length > 1) out[oddIdx] = parts.join(' · ');
@@ -243,7 +246,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     if (ok) newEntities.push({ ...e, offset: e.offset - starts[a] + newStart.get(a)! });
   }
   for (const { line, entity } of extra) {
-    if (newStart.has(line)) newEntities.push({ ...entity, offset: newStart.get(line)! });
+    if (newStart.has(line)) newEntities.push({ ...entity, offset: newStart.get(line)! + entity.offset });
   }
   newEntities.sort((x, y) => x.offset - y.offset);
 
