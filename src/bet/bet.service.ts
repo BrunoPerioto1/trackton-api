@@ -424,6 +424,10 @@ export class BetService {
 
   // Usadas pelo /pendentes: saber se a tip ja virou aposta (clique repetido)
   // e desfazer o planilhamento devolvendo a tip pra lista.
+  async findBetSummary(betId: number, userId: number) {
+    return this.betRepository.findSummaryById(betId as BetId, userId as UserId);
+  }
+
   async findBetByTip(tipId: number, userId: number) {
     return this.betRepository.findByTipId(tipId as TipId, userId as UserId);
   }

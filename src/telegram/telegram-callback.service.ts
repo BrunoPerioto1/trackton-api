@@ -1,3 +1,4 @@
+import { betSummaryAlert } from './utils/bet-summary-alert.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import { TipsService } from '../tips/tips.service';
@@ -83,6 +84,17 @@ export class TelegramCallbackService {
     const fromId = senderId(ctx);
     const tipId = args[0] ?? null;
 
+    if (action === 'ver_aposta') {
+      const user = await this.usersService.findByTelegramUserId(fromId);
+      const bet =
+        user && args[0] ? await this.betService.findBetSummary(args[0], user.id) : null;
+      await ctx.answerCbQuery(
+        bet ? betSummaryAlert(bet) : 'Essa aposta não está mais na planilha.',
+        { show_alert: true },
+      );
+      return;
+    }
+
     if (action === 'noop') {
       await ctx.answerCbQuery();
       return;
@@ -131,7 +143,7 @@ export class TelegramCallbackService {
             return;
           }
         }
-        await this.betTextService.processBetText(
+        const aposta = await this.betTextService.processBetText(
           ctx,
           text,
           previewMessage.message_id,
@@ -180,7 +192,12 @@ export class TelegramCallbackService {
             }
           : {
               inline_keyboard: [
-                [{ text: '✅ Planilhado', callback_data: 'done' }],
+                [
+                  { text: '✅ Planilhado', callback_data: 'done' },
+                  ...(aposta?.id
+                    ? [{ text: '👁 Ver resposta', callback_data: `ver_aposta:${aposta.id}` }]
+                    : []),
+                ],
               ],
             };
         await editBody(novo, doneKeyboard);

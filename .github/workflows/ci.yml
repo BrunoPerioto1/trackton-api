@@ -22,6 +22,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Build antes do typecheck: api/index.ts importa ../dist/create-app,
+      # que só existe depois do `nest build`.
+      - name: Build
+        run: npm run build
       - name: Typecheck
         run: npx tsc --noEmit -p tsconfig.json
       # --quiet: só erro barra. Formatação (prettier) aparece como aviso.
@@ -29,8 +33,6 @@ jobs:
         run: npx eslint "{src,test}/**/*.ts" --quiet
       - name: Testes
         run: npx jest --ci
-      - name: Build
-        run: npm run build
 
   jobs-python:
     runs-on: ubuntu-latest
