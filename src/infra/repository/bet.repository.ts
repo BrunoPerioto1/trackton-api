@@ -301,6 +301,18 @@ export class BetRepository {
       .executeTakeFirst();
   }
 
+  // Resumo do pop-up "Ver resposta" da tip planilhada no Telegram.
+  async findSummaryById(betId: BetId, userId: UserId) {
+    return this.dbRead
+      .selectFrom("bets as b")
+      .leftJoin("bettingHouses as bh", "bh.id", "b.houseId")
+      .select(["b.stake", "b.odd", "b.market", "b.betTime", "bh.name as houseName"])
+      .where("b.id", "=", betId)
+      .where("b.userId", "=", userId)
+      .where("b.deletedAt", "is", null)
+      .executeTakeFirst();
+  }
+
   async findByIds(betIds: BetId[], userId?: UserId) {
     let query = this.dbRead
       .selectFrom("bets")

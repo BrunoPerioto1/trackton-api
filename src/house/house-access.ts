@@ -66,7 +66,6 @@ export function houseAccessLine(result: HouseAccessResult): string | null {
   if (result.status === 'blocked') {
     return `⚠️ Precisa de ${result.missing.join(' e ')} pra acessar essa casa`;
   }
-  return result.needs.length
-    ? `✅ Pode acessar (${result.needs.map((n) => `${n} ✓`).join(' · ')})`
-    : '✅ Pode acessar';
+  // Acessível não ganha linha: só o aviso do que falta aparece na tip.
+  return null;
 }

@@ -251,6 +251,7 @@ export class BetTextService {
           ? { reply_parameters: { message_id: replyToMessageId } }
           : undefined,
       );
+      return aposta;
     } catch (err) {
       // Clique duplo que passou pelo lock em memória (outra instância): o
       // banco recusou a segunda aposta. Quem chamou responde "já planilhada".

@@ -50,18 +50,14 @@ describe('checkHouseAccess', () => {
 
 describe('houseAccessLine', () => {
   it('monta a linha da tip', () => {
-    expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(true, true)))).toBe(
-      '✅ Pode acessar (VPN ✓ · Cripto ✓)',
-    );
+    expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(true, true)))).toBeNull();
     expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(false, true)))).toBe(
       '⚠️ Precisa de VPN pra acessar essa casa',
     );
     expect(houseAccessLine(checkHouseAccess(house(true, false, true), user(false, false)))).toBe(
       '⚠️ Precisa de VPN e Cripto pra acessar essa casa',
     );
-    expect(houseAccessLine(checkHouseAccess(house(false, true, null), user(false, false)))).toBe(
-      '✅ Pode acessar',
-    );
+    expect(houseAccessLine(checkHouseAccess(house(false, true, null), user(false, false)))).toBeNull();
     expect(houseAccessLine(checkHouseAccess(null, user(false, false)))).toBeNull();
   });
 });
