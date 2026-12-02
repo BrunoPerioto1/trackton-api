@@ -123,6 +123,9 @@ export class BetTextService {
     tipId?: number,
     betTime?: Date,
     origin?: BetOrigin,
+    // silent: o card já mostra "✅ Planilhado" + "👁 Ver resposta"; não manda
+    // o reply "✅ Aposta salva!" (quem chama avisa duplicidade no clique).
+    silent = false,
   ) {
     try {
       const resolvedHouseId =
@@ -245,6 +248,7 @@ export class BetTextService {
 `
         : '';
 
+      if (silent) return aposta;
       await ctx.reply(
         `${duplicado}✅ Aposta salva!\n\n🎮 Jogo: ${aposta.game}\n🕐 Planilhado: ${horario}${inicio}\n💰 Stake: R$ ${aposta.stake}\n📈 Odd: ${aposta.odd}\n🏆 Mercado: ${aposta.market}\n⚽ Esporte: ${aposta.sport}\n🏢 Casa: ${houseName}`,
         replyToMessageId

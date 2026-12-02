@@ -161,6 +161,7 @@ export class TelegramCallbackService {
               previewMessage.message_id,
             telegramChatId: String(previewMessage.chat.id),
           },
+          !(isTs && !!linkTipId),
         );
         // Só o caminho "print vinculado a uma pendência" ganha Ver aposta /
         // Desfazer — é o único onde a confirmação do usuário tirou algo do
@@ -201,7 +202,12 @@ export class TelegramCallbackService {
               ],
             };
         await editBody(novo, doneKeyboard);
-        await ctx.answerCbQuery('✅ Planilhado!');
+        await ctx.answerCbQuery(
+          aposta?.duplicate.isPotentialDuplicate
+            ? '⚠️ Planilhado, mas parece duplicada: você planilhou uma igual há pouco.'
+            : '✅ Planilhado!',
+          aposta?.duplicate.isPotentialDuplicate ? { show_alert: true } : undefined,
+        );
       } catch (err) {
         // O outro clique (em outra instância) já gravou e vai marcar o card.
         if (err instanceof TipAlreadyPlanilhadaException) {
