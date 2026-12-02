@@ -163,7 +163,8 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   }
 
   const pctIdx = aviso ? -1 : lines.findIndex((l) => PERCENT_LINE.test(l));
-  const justaIdx = aviso ? -1 : lines.findIndex((l) => JUSTA_LINE.test(l));
+  // Odd justa sai também do SOBRECARGA/AVISO (lá não tem linha 🏷 pra juntar).
+  const justaIdx = lines.findIndex((l, i) => i > protectedUntil && JUSTA_LINE.test(l));
   const oddIdx = aviso ? -1 : lines.findIndex((l) => /🏷/.test(l));
 
   // null = corta; string = troca; undefined = igual
@@ -243,7 +244,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     if (ok) newEntities.push({ ...e, offset: e.offset - starts[a] + newStart.get(a)! });
   }
   for (const { line, entity } of extra) {
-    if (newStart.has(line)) newEntities.push({ ...entity, offset: newStart.get(line)! });
+    if (newStart.has(line)) newEntities.push({ ...entity, offset: newStart.get(line)! + entity.offset });
   }
   newEntities.sort((x, y) => x.offset - y.offset);
 
