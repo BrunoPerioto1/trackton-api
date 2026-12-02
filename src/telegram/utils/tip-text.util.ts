@@ -188,7 +188,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
         content += l.slice(last, m.index);
         extra.push({ line: i, entity: { type: 'text_link', offset: content.length, length: label.length, url: m[0] } as E });
         content += label;
-        last = m.index! + m[0].length;
+        last = m.index + m[0].length;
       }
       const full = content + l.slice(last);
       const lead = full.length - full.trimStart().length; // trim desloca os links
