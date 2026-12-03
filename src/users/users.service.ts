@@ -187,6 +187,9 @@ export class UsersService {
       fields.staleHouseDays = params.staleHouseDays;
     if (params.hasVpn !== undefined) fields.hasVpn = params.hasVpn;
     if (params.hasCrypto !== undefined) fields.hasCrypto = params.hasCrypto;
+    if (params.refusedHouseIds !== undefined)
+      fields.refusedHouseIds = [...new Set(params.refusedHouseIds)];
+    if (params.refusedHouseMode !== undefined) fields.refusedHouseMode = params.refusedHouseMode;
 
     const updated = await this.usersRepository.updateUser(
       userId as UserId,

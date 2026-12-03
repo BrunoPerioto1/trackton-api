@@ -2,7 +2,10 @@ import { Type } from 'class-transformer';
 import { DashboardPreferencesDTO } from './dashboard-preferences.dto';
 import { ApiProperty, OmitType, PartialType } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
+  IsIn,
   IsObject,
   ValidateNested,
   IsEmail,
@@ -109,6 +112,19 @@ export class UpdateUserRequestDTO extends PartialType(OmitType(CreateUserRequest
   @IsOptional()
   @IsBoolean()
   hasCrypto?: boolean;
+
+  // Casas recusadas: a tip delas chega com aviso ('warn') ou nem chega ('skip').
+  @ApiProperty({ required: false, type: [Number], description: 'Ids das casas que o usuário recusou' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsInt({ each: true })
+  refusedHouseIds?: number[];
+
+  @ApiProperty({ required: false, enum: ['warn', 'skip'], description: 'Tip de casa recusada: avisa ou não envia' })
+  @IsOptional()
+  @IsIn(['warn', 'skip'])
+  refusedHouseMode?: 'warn' | 'skip';
 }
 
 // Excluir a conta pede a senha: com só o token, quem pegasse uma sessão aberta

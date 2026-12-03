@@ -19,6 +19,8 @@ import {
   tidyLinkEntities,
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
+import { HouseService } from '../house/house.service';
+import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
 
 // DMs ao mesmo tempo no fan-out. O Telegram aceita ~30/s por bot; 8 em voo
 // deixa folga pro resto do bot continuar respondendo.
@@ -44,6 +46,7 @@ export class TipFanoutService {
     private readonly usersService: UsersService,
     private readonly tipsService: TipsService,
     private readonly tipsGroup: TipsGroupService,
+    private readonly houseService: HouseService,
   ) {}
 
   isTipsGroup(chatId: number): boolean {
@@ -117,11 +120,15 @@ export class TipFanoutService {
     const { text: baseText, entities: baseEntities } =
       stripBoilerplateParagraphs(text, tidyLinkEntities(text, entities), TIP_BOILERPLATE_PATTERNS);
 
+    // Casa principal da tip, pra quem recusou ela no Perfil.
+    const house = await this.houseService.findHouseFromText(text).catch(() => null);
+
     const destinatarios = users.filter(
       (user) =>
-        percent === null ||
-        user.minPercentFilter === null ||
-        percent >= Number(user.minPercentFilter),
+        (percent === null ||
+          user.minPercentFilter === null ||
+          percent >= Number(user.minPercentFilter)) &&
+        refusedHouseDecision(house?.id, user) !== 'skip',
     );
 
     // Em paralelo, com teto: um de cada vez, a última DM chegava segundos
@@ -143,6 +150,7 @@ export class TipFanoutService {
         text,
         limit,
         showKeyboard,
+        refusedHouseDecision(house?.id, user) === 'warn' ? house?.name : undefined,
       );
     });
   }
@@ -171,6 +179,8 @@ export class TipFanoutService {
     originalText: string,
     limit: number | null,
     showKeyboard = true,
+    // Casa que o usuário recusou no Perfil (modo aviso): vai no fim da cópia.
+    refusedHouseName?: string,
   ) {
     // Cópia enxuta: corta o que ninguém relê (ADM, 🆓, limite "??", URL crua…).
     ({ text: baseText, entities: baseEntities } = compactTipText(baseText, baseEntities));
@@ -228,6 +238,17 @@ export class TipFanoutService {
         this.logger.log(
           `🎯 Recomendação calculada (userId=${user.id}, telegramUserId=${user.telegramUserId}): banca=${userStake} percent=${percent} limit=${limit} -> R$${recommendationValue}`,
         );
+      }
+
+      if (refusedHouseName) {
+        const line = refusedHouseLine(refusedHouseName);
+        outgoingEntities = [
+          ...(outgoingEntities ?? []),
+          { type: 'bold', offset: outgoingText.length + 2, length: line.length },
+        ];
+        outgoingText = `${outgoingText}
+
+${line}`;
       }
 
       const keyboard = showKeyboard ? this.tipsCopyKeyboard(tip.id) : undefined;

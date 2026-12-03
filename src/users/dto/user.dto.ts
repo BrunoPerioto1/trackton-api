@@ -53,6 +53,12 @@ export class UserDto {
   @ApiProperty()
   hasCrypto!: boolean;
 
+  @ApiProperty({ type: [Number] })
+  refusedHouseIds!: number[];
+
+  @ApiProperty({ enum: ['warn', 'skip'] })
+  refusedHouseMode!: 'warn' | 'skip';
+
   @ApiProperty()
   failedLoginAttempts!: number;
 

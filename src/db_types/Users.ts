@@ -2,6 +2,8 @@ import type { DashboardPreferencesDTO } from '../users/dto/dashboard-preferences
 import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
 import type { RoleId } from './Roles';
 
+export type RefusedHouseMode = 'warn' | 'skip';
+
 export type UserId = number & { __type: 'UserId' };
 
 export default interface UsersTable {
@@ -26,6 +28,8 @@ export default interface UsersTable {
   staleHouseDays: ColumnType<number | null, number | null | undefined, number | null>; // null = padrão do app
   hasVpn: ColumnType<boolean, boolean | undefined, boolean>; // verificador de acesso às casas
   hasCrypto: ColumnType<boolean, boolean | undefined, boolean>;
+  refusedHouseIds: ColumnType<number[], number[] | undefined, number[]>; // casas que o usuário não aposta
+  refusedHouseMode: ColumnType<RefusedHouseMode, RefusedHouseMode | undefined, RefusedHouseMode>;
   failedLoginAttempts: ColumnType<number, number | undefined, number>;
   lockedUntil: ColumnType<Date | null, Date | null, Date | null>;
   telegramLinkCode: ColumnType<string | null, string | null, string | null>;

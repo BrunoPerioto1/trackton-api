@@ -115,6 +115,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_users_mp_preapproval_id ON users (mp_preap
 -- Verificador de acesso às casas: o que o usuário tem (Perfil do app).
 ALTER TABLE users ADD COLUMN IF NOT EXISTS has_vpn BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS has_crypto BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS refused_house_ids INTEGER[] NOT NULL DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS refused_house_mode TEXT NOT NULL DEFAULT 'warn';
 
 -- === Bookmakers =========================================================
 
