@@ -124,8 +124,16 @@ describe('compactTipText', () => {
   it('mantém o limite com valor', () => {
     const t = stake.replace('US$??,00', 'US$20,00 (R$110,86)');
     const r = compactTipText(t, undefined);
-    expect(r.text).toContain('🚦 Limite da aposta: US$20,00');
+    expect(r.text).toContain('🚦 Limite: R$110,86');
+    expect(r.text).not.toContain('US$');
     expect(extractLimitFromText(r.text)).toBe(extractLimitFromText(t));
+  });
+
+  it('limite só em US$ fica em dólar', () => {
+    const t = stake.replace('US$??,00', 'US$20,00');
+    const r = compactTipText(t, undefined);
+    expect(r.text).toContain('🚦 Limite: US$20,00');
+    expect(extractLimitFromText(r.text)).toBeNull();
   });
 
   it('SOBRECARGA: mexe só depois das 5 linhas posicionais', () => {

@@ -180,6 +180,13 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     if (i <= protectedUntil) return;
     if (i === pctIdx || i === justaIdx) out[i] = null;
     else if (!KEEP_LINE.test(l) && DROP_LINES.some((re) => re.test(l))) out[i] = null;
+    else if (/Limite da aposta:/i.test(l) && !URL_ANY.test(l)) {
+      // Banca é em reais: com US$ e (R$) fica só o R$; só US$ fica como está.
+      const brl = l.match(/\(\s*(R\$\s*[\d.,]+)\s*\)/)?.[1];
+      out[i] = brl
+        ? l.replace(/Limite da aposta:.*$/i, `Limite: ${brl}`)
+        : l.replace(/Limite da aposta:/i, 'Limite:');
+    }
     else if (URL_ANY.test(l)) {
       const prev = lines[i - 1] ?? '';
       const alt = URL_ONLY_LINE.test(l) ? prev.match(/^\s*ALT:\s*([^@·\n]+?)\s*(@|·|$)/i)?.[1].trim() : undefined;
