@@ -128,8 +128,10 @@ export class BetTextService {
     silent = false,
   ) {
     try {
-      const resolvedHouseId =
-        await this.houseService.resolveHouseIdFromText(userMessage);
+      // Casa inteira (não só o id): o nome vai na resposta "Aposta salva" e
+      // poupa reler o catálogo depois de gravar.
+      const resolvedHouse = await this.houseService.findHouseFromText(userMessage);
+      const resolvedHouseId = resolvedHouse?.id ?? null;
 
       // Caminho rápido: os dois formatos conhecidos (emoji e SOBRECARGA/
       // AVISO) são posicionais, então dá pra extrair tudo com regex e pular
@@ -212,12 +214,15 @@ export class BetTextService {
       const aposta = await this.betService.createBet(apostaData, tipId, source);
 
       let houseName = 'N/A';
-      try {
-        const houses = await this.houseService.getAllHouses();
-        const house = houses.find((h) => h.id === aposta.houseId);
-        if (house) houseName = house.name;
-      } catch (err) {
-        this.logger.error(...errorArgs('Erro ao buscar casa', err));
+      if (resolvedHouse && resolvedHouse.id === aposta.houseId) houseName = resolvedHouse.name;
+      else {
+        try {
+          const houses = await this.houseService.getAllHouses();
+          const house = houses.find((h) => h.id === aposta.houseId);
+          if (house) houseName = house.name;
+        } catch (err) {
+          this.logger.error(...errorArgs('Erro ao buscar casa', err));
+        }
       }
 
       const emBrasilia = (data: Date) =>

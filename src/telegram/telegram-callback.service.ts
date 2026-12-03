@@ -201,13 +201,17 @@ export class TelegramCallbackService {
                 ],
               ],
             };
-        await editBody(novo, doneKeyboard);
-        await ctx.answerCbQuery(
-          aposta?.duplicate.isPotentialDuplicate
-            ? '⚠️ Planilhado, mas parece duplicada: você planilhou uma igual há pouco.'
-            : '✅ Planilhado!',
-          aposta?.duplicate.isPotentialDuplicate ? { show_alert: true } : undefined,
-        );
+        // A aposta já está gravada: editar o card e responder o clique são
+        // duas idas independentes ao Telegram, então vão juntas.
+        await Promise.all([
+          editBody(novo, doneKeyboard),
+          ctx.answerCbQuery(
+            aposta?.duplicate.isPotentialDuplicate
+              ? '⚠️ Planilhado, mas parece duplicada: você planilhou uma igual há pouco.'
+              : '✅ Planilhado!',
+            aposta?.duplicate.isPotentialDuplicate ? { show_alert: true } : undefined,
+          ),
+        ]);
       } catch (err) {
         // O outro clique (em outra instância) já gravou e vai marcar o card.
         if (err instanceof TipAlreadyPlanilhadaException) {
@@ -321,15 +325,19 @@ export class TelegramCallbackService {
       }
       const voltarData = tipId !== null ? `voltar:${tipId}` : 'voltar';
       try {
-        await editBody(withPrefix(body, '❌ APOSTA CAIU\n\n'), {
-          inline_keyboard: [[{ text: '↩️ Voltar', callback_data: voltarData }]],
-        });
-        if (tipId !== null) {
-          const user = await this.usersService.findByTelegramUserId(
-            fromId,
-          );
-          if (user) await this.tipsService.dismissTip(tipId, user.id);
-        }
+        // Editar o card (Telegram) e tirar a tip do /pendentes (banco) não
+        // dependem um do outro: em paralelo, o clique espera a mais lenta das
+        // duas em vez da soma.
+        await Promise.all([
+          editBody(withPrefix(body, '❌ APOSTA CAIU\n\n'), {
+            inline_keyboard: [[{ text: '↩️ Voltar', callback_data: voltarData }]],
+          }),
+          tipId !== null
+            ? this.usersService
+                .findByTelegramUserId(fromId)
+                .then((user) => (user ? this.tipsService.dismissTip(tipId, user.id) : undefined))
+            : undefined,
+        ]);
         await ctx.answerCbQuery('❌ Marcado como aposta caiu!');
       } catch (err) {
         this.logger.error(...errorArgs('❌ Erro ao marcar aposta caiu', err));

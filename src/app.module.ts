@@ -13,6 +13,7 @@ import { TipsModule } from './module/tips.module';
 import { SettlementModule } from './module/settlement.module';
 import { AdminModule } from './module/admin.module';
 import { BillingModule } from './module/billing.module';
+import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
@@ -32,7 +33,7 @@ import { BillingModule } from './module/billing.module';
     AdminModule,
     BillingModule,
   ],
-  controllers: [],
+  controllers: [HealthController],
   providers: [],
 })
 export class AppModule {}
