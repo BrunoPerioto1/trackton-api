@@ -182,22 +182,24 @@ export class TipFanoutService {
     // Casa que o usuário recusou no Perfil (modo aviso): vai no fim da cópia.
     refusedHouseName?: string,
   ) {
-    // Cópia enxuta: corta o que ninguém relê (ADM, 🆓, limite "??", URL crua…).
-    ({ text: baseText, entities: baseEntities } = compactTipText(baseText, baseEntities));
-    let outgoingText = baseText;
-    let outgoingEntities: MessageEntity[] | undefined = baseEntities;
     // NUMERIC do Postgres volta como string via pg — mesmo pra uma tip que
     // acabou de ser inserida com um number — então normaliza antes de fazer
     // conta com isso (division/toFixed em cima de string não estoura, mas
     // .toFixed(2) e comparações mais adiante esperam number de verdade).
     const percent = tip.percent !== null ? Number(tip.percent) : null;
+    // Banca antes de enxugar: a linha de outra casa ("2,38 @1,95 link") ganha
+    // a stake dela (banca × % dela) e o lucro.
+    let userStake: number | null = null;
     try {
-      const userStake =
-        percent === null
-          ? null
-          : 'stake' in user
-            ? bancaDefinida(user.stake)
-            : await this.usersService.getUserStake(user.id);
+      userStake = 'stake' in user ? bancaDefinida(user.stake) : await this.usersService.getUserStake(user.id);
+    } catch (err) {
+      this.logger.warn(`Banca indisponível (userId=${user.id}): ${String(err)}`);
+    }
+    // Cópia enxuta: corta o que ninguém relê (ADM, 🆓, limite "??", URL crua…).
+    ({ text: baseText, entities: baseEntities } = compactTipText(baseText, baseEntities, userStake));
+    let outgoingText = baseText;
+    let outgoingEntities: MessageEntity[] | undefined = baseEntities;
+    try {
       if (percent !== null && userStake === null) {
         // Sem banca não existe recomendação: o Planilhar pede o /stake em vez
         // de gravar uma stake calculada sobre um valor inventado.

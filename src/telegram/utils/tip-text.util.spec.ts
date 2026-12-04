@@ -77,7 +77,9 @@ describe('compactTipText', () => {
     const r = compactTipText(text, undefined);
     const at = (e: { offset: number; length: number }) => r.text.slice(e.offset, e.offset + e.length);
     const links = (r.entities ?? []).filter((e) => e.type === 'text_link');
-    expect(r.text).toContain('2,69 @2,50 🔗 Abrir na Stake');
+    expect(r.text).toContain('\n🔗 Abrir na Stake · 🏷 2,50 · +2,69%');
+    const withBank = compactTipText(text, undefined, 4000).text;
+    expect(withBank).toContain('🔗 Abrir na Stake · 🏷 2,50 · +2,69% · 🎯 R$ 107,60 · 💰 R$ 161,40');
     expect(links.map(at)).toEqual(['🔗 Abrir na Cloudbet', '🔗 Abrir na Stake']);
     expect(r.text).not.toContain('Odd justa');
     expect(r.text).toContain('\n2.60 · +3,24% · justa 2.153\n');
@@ -99,26 +101,25 @@ describe('compactTipText', () => {
       { type: 'text_link', offset: calcOff, length: 4, url: 'https://calc.peixeesperto.com.br' },
     ]);
     expect(r.text).toBe([
-      '🏠 Stake.com',
+      '🏠 Stake',
       '🆚 Real Oviedo CF x RC Celta Fortuna',
       '⚽ Futebol',
       '📌 Real Oviedo CF -2.5 - Cantos handicap',
       '🏷 1.95 · +1,13% · justa 1.870',
-      '📆 30/11/2026 16h30',
       '',
-      '🔗 Abrir na Stake.com',
+      '🔗 Abrir na Stake',
     ].join('\n'));
-    expect(extractHouseFromText(r.text)).toBe('Stake.com');
+    expect(extractHouseFromText(r.text)).toBe('Stake');
     expect(extractGameFromText(r.text)).toBe('Real Oviedo CF x RC Celta Fortuna');
     expect(extractSportFromText(r.text)).toBe('Futebol');
+    expect(compactTipText(stake.replace('🏆', '🏆 UFC'), undefined).text).not.toMatch(/🏆|📆/u);
     expect(extractMarketFromText(r.text)).toBe('Real Oviedo CF -2.5 - Cantos handicap');
     expect(extractOddFromText(r.text)).toBe(1.95);
     expect(extractPercent(r.text)).toBe(1.13);
     const ents = r.entities!;
-    expect(ents).toHaveLength(2);
-    expect(r.text.slice(ents[0].offset, ents[0].offset + ents[0].length)).toBe('Stake.com');
-    expect(ents[1]).toMatchObject({ type: 'text_link', url: 'https://stake.com/pt/sports/x' });
-    expect(r.text.slice(ents[1].offset, ents[1].offset + ents[1].length)).toBe('🔗 Abrir na Stake.com');
+    expect(ents).toHaveLength(1);
+    expect(ents[0]).toMatchObject({ type: 'text_link', url: 'https://stake.com/pt/sports/x' });
+    expect(r.text.slice(ents[0].offset, ents[0].offset + ents[0].length)).toBe('🔗 Abrir na Stake');
   });
 
   it('mantém o limite com valor', () => {

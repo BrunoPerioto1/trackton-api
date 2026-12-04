@@ -49,7 +49,8 @@ function getAvisoLines(text: string): string[] | null {
 
 export function extractOddFromText(text: string): number | null {
   if (!text) return null;
-  const m = text.match(/🏷\s*([\d]+(?:[.,][\d]+)?)/);
+  // Só no começo da linha: "🔗 Abrir na Stake · 🏷 1,95 …" é de outra casa.
+  const m = text.match(/^\s*🏷\s*([\d]+(?:[.,][\d]+)?)/m);
   // SOBRECARGA/AVISO: a linha pode vir como "2.60 · +3,24% · justa 2.153".
   const raw = m?.[1] ?? getAvisoLines(text)?.[4]?.match(/^[\d.,]+/)?.[0];
   if (!raw) return null;

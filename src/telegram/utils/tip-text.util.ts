@@ -92,6 +92,7 @@ export function stripBoilerplateParagraphs<E extends PositionedEntity>(
 
 const PERCENT_LINE = /^[^\n%\d]{0,6}(\d{1,3}(?:[.,]\d{1,2})?)[ \t]*%[ \t]*$/;
 const JUSTA_LINE = /^\s*Odd justa:\s*([\d.,]+)\s*$/i;
+const ALT_HOUSE_LINE = /^\s*(\d{1,3}[.,]\d{1,2})\s*@\s*(\d+[.,]\d+)\s+(https?:\/\/\S+)\s*$/;
 const URL_ONLY_LINE = /^\s*(https?:\/\/\S+)\s*$/;
 const URL_ANY = /https?:\/\/\S+/;
 
@@ -118,6 +119,9 @@ export function siteName(url: string, house?: string): string {
 // Linhas que o Planilhar/Editar releem: nunca saem, nem vazias ("🆚 —").
 const KEEP_LINE = /^\s*(🏠|🆚|⚽|📌|🏷)/u;
 const DROP_LINES: RegExp[] = [
+  /^\s*(📆|🗓)/u, // data/horário do evento
+  /^\s*🏆/u, // campeonato/liga
+
   /^.*(🚦|Limite da aposta).*\?\?/, // limite desconhecido ("US$??,00")
   /^[^\w\n]{0,6}US\$\s*[\d.,]+\s*\(R\$[^)]*\)\s*$/, // stake do canal: não é a do usuário
   /^[^\w\n]{0,6}R\$\s*[\d.,]+\s*$/, // idem, só em R$ (SOBRECARGA)
@@ -138,6 +142,8 @@ const DROP_LINES: RegExp[] = [
 export function compactTipText<E extends PositionedEntity & { type: string; url?: string }>(
   text: string,
   entities: E[] | undefined,
+  // Banca do usuário: com ela a linha de outra casa ganha 🎯 stake e 💰 lucro.
+  bankroll?: number | null,
 ): { text: string; entities: E[] | undefined } {
   const aviso = /\b(SOBRECARGA|AVISO)\b/i.test(text);
   if (!aviso && !/🏷/.test(text)) return { text, entities };
@@ -174,11 +180,15 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   const extra: { line: number; entity: E }[] = [];
   const house = aviso
     ? lines.slice(lines.findIndex((l) => /\b(SOBRECARGA|AVISO)\b/i.test(l)) + 1).find((l) => l.trim())?.trim()
-    : lines.find((l) => /^\s*🏠/.test(l))?.replace(/^\s*🏠\s*/, '').trim();
+    : lines.find((l) => /^\s*🏠/.test(l))?.replace(/^\s*🏠\s*/, '').trim().replace(/\.[a-z.]{2,}$/i, '');
 
   lines.forEach((l, i) => {
     if (i <= protectedUntil) return;
     if (i === pctIdx || i === justaIdx) out[i] = null;
+    else if (/^\s*🏠/.test(l) && /\.[a-z]{2,}\b/i.test(l)) {
+      // "Stake.com" vira link sozinho no Telegram: fica só o nome.
+      out[i] = l.replace(/^(\s*🏠\s*)(.+)$/u, (_, p, n) => p + n.replace(/\.[a-z.]{2,}$/i, ''));
+    }
     else if (!KEEP_LINE.test(l) && DROP_LINES.some((re) => re.test(l))) out[i] = null;
     else if (/Limite da aposta:/i.test(l) && !URL_ANY.test(l)) {
       // Banca é em reais: com US$ e (R$) fica só o R$; só US$ fica como está.
@@ -186,6 +196,21 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
       out[i] = brl
         ? l.replace(/Limite da aposta:.*$/i, `Limite: ${brl}`)
         : l.replace(/Limite da aposta:/i, 'Limite:');
+    }
+    else if (ALT_HOUSE_LINE.test(l)) {
+      // "2,38 @1,95 https://stake…" = outra casa: +2,38% na odd 1,95.
+      // Vira "🔗 Abrir na Stake · 🏷 1,95 · +2,38% · 🎯 R$ x · 💰 R$ y".
+      const [, pct, odd, url] = l.match(ALT_HOUSE_LINE)!;
+      const label = `🔗 Abrir na ${siteName(url, house)}`;
+      const parts = [label, `🏷 ${odd}`, `+${pct}%`];
+      const num = (s: string) => Number(s.replace(',', '.'));
+      if (bankroll && bankroll > 0) {
+        const stake = (num(pct) / 100) * bankroll;
+        const brl = (v: number) => v.toFixed(2).replace('.', ',');
+        parts.push(`🎯 R$ ${brl(stake)}`, `💰 R$ ${brl(stake * (num(odd) - 1))}`);
+      }
+      out[i] = parts.join(' · ');
+      extra.push({ line: i, entity: { type: 'text_link', offset: 0, length: label.length, url } as E });
     }
     else if (URL_ANY.test(l)) {
       const prev = lines[i - 1] ?? '';
