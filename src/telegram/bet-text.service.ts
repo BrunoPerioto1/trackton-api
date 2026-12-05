@@ -812,7 +812,7 @@ export class BetTextService {
           novoTexto,
           {
             caption_entities: entities,
-            reply_markup: this.tipFanoutService.tipsCopyKeyboard(tipId),
+            reply_markup: this.tipFanoutService.tipsCopyKeyboard(tipId, novoTexto),
           },
         );
       } else {
@@ -823,7 +823,7 @@ export class BetTextService {
           novoTexto,
           {
             entities,
-            reply_markup: this.tipFanoutService.tipsCopyKeyboard(tipId),
+            reply_markup: this.tipFanoutService.tipsCopyKeyboard(tipId, novoTexto),
           },
         );
       }

@@ -16,6 +16,7 @@ import {
   extractOddFromText,
 } from './utils/tip-extractors.util';
 import { parseCallbackAction } from './utils/callback-parsing.util';
+import { altHouseText, extractAltHouses } from './utils/alt-house.util';
 import { callbackData, callbackMessage, senderId, type BotContext } from './utils/bot-context';
 import { frontUrl } from '../common/utils/front-url';
 import { errorArgs } from '../common/utils/log';
@@ -108,12 +109,22 @@ export class TelegramCallbackService {
     // planilhar_ts é o mesmo Planilhar, só que o arg não é tipId e sim o
     // horário (unix) da mensagem que originou o card — usado pelo fluxo de
     // print, onde a aposta deve ficar com a hora da foto e não a do clique.
-    if (action === 'planilhar' || action === 'planilhar_ts') {
+    // planilhar_alt:<tipId>:<i> é o Planilhar da casa alternativa da tip
+    // ("🔗 Abrir na Stake · 🏷 1,92 …"): grava com a casa, a odd e a stake
+    // dela, pra quem recusou a principal ou pegou em outra casa.
+    if (action === 'planilhar' || action === 'planilhar_ts' || action === 'planilhar_alt') {
       if (!text) {
         await ctx.answerCbQuery('❌ Não consegui ler o texto da mensagem.');
         return;
       }
       const isTs = action === 'planilhar_ts';
+      const isAlt = action === 'planilhar_alt';
+      const alt = isAlt ? extractAltHouses(text)[args[1] ?? -1] : undefined;
+      const betText = isAlt ? altHouseText(text, args[1] ?? -1) : text;
+      if (!betText || (isAlt && !alt)) {
+        await ctx.answerCbQuery('❌ Não achei essa casa na mensagem.');
+        return;
+      }
       // No card de print o args[0] é o timestamp da foto; o tipId (quando o
       // usuário confirmou que é a mesma aposta de uma pendência) vem em
       // args[2]. No card de tip o tipId continua sendo o args[0].
@@ -145,7 +156,7 @@ export class TelegramCallbackService {
         }
         const aposta = await this.betTextService.processBetText(
           ctx,
-          text,
+          betText,
           previewMessage.message_id,
           linkTipId,
           isTs && tipId ? new Date(tipId * 1000) : undefined,
@@ -177,7 +188,11 @@ export class TelegramCallbackService {
           );
         const novo = withPrefix(
           body,
-          vinculado ? '✅ PLANILHADO (pendência vinculada)\n\n' : '✅ PLANILHADO\n\n',
+          vinculado
+            ? '✅ PLANILHADO (pendência vinculada)\n\n'
+            : alt
+              ? `✅ PLANILHADO na ${alt.name}\n\n`
+              : '✅ PLANILHADO\n\n',
         );
         const doneKeyboard = vinculado
           ? {
@@ -352,9 +367,10 @@ export class TelegramCallbackService {
         return;
       }
       try {
+        const restaurado = withoutPrefix(body, /^❌ APOSTA CAIU\n\n/);
         await editBody(
-          withoutPrefix(body, /^❌ APOSTA CAIU\n\n/),
-          this.tipFanoutService.tipsCopyKeyboard(tipId ?? undefined),
+          restaurado,
+          this.tipFanoutService.tipsCopyKeyboard(tipId ?? undefined, restaurado.text),
         );
         if (tipId !== null) {
           const user = await this.usersService.findByTelegramUserId(
@@ -468,7 +484,7 @@ export class TelegramCallbackService {
             );
             // Texto da entrega, não o do canal: é nele que está a
             // "🎯 Recomendação de aposta" que o usuário viu na DM.
-            await this.betTextService.processBetText(
+            const aposta = await this.betTextService.processBetText(
               ctx,
               delivery?.text ?? tip.text,
               delivery?.messageId ?? msg?.message_id,
@@ -478,6 +494,7 @@ export class TelegramCallbackService {
               user,
               tipId,
               'planilhado',
+              aposta?.id,
             );
             await ctx.answerCbQuery(`✅ ${label} planilhada!`);
             undo = { tipId, kind: 'planilhar', label };
@@ -536,6 +553,8 @@ export class TelegramCallbackService {
               : '❌ A aposta não está mais lá — talvez já tenha sido apagada.',
           );
         }
+        // A cópia no privado tinha ganhado o banner; volta a ser pendente.
+        await this.tipFanoutService.markDeliveredMessage(user, tipId, 'pendente');
       } catch (err) {
         this.logger.error(...errorArgs('❌ Erro ao desfazer', err));
         await ctx.answerCbQuery('❌ Não deu pra desfazer.');
