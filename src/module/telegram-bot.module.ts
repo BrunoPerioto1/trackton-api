@@ -5,6 +5,8 @@ import {
 } from '../telegram/telegram-bot.provider';
 import { TipsGroupService } from '../telegram/tips-group.service';
 import { UsersRepository } from '../infra/repository/users.repository';
+import { TipsRepository } from '../infra/repository/tips.repository';
+import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 
 // O bot e a porta do grupo Tips num módulo à parte: o painel admin também
 // tira gente do grupo e manda convite, e importar o TelegramModule inteiro lá
@@ -18,8 +20,12 @@ import { UsersRepository } from '../infra/repository/users.repository';
   providers: [
     { provide: TELEGRAM_BOT, useFactory: createTelegramBot },
     UsersRepository,
+    TipsRepository,
     TipsGroupService,
+    // A cópia da tip no privado acompanha o que se resolve no app também
+    // (TipsService), não só nos botões do bot.
+    TipDeliverySyncService,
   ],
-  exports: [TELEGRAM_BOT, TipsGroupService],
+  exports: [TELEGRAM_BOT, TipsGroupService, TipDeliverySyncService],
 })
 export class TelegramBotModule {}

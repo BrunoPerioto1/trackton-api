@@ -3,6 +3,7 @@ import { TipsRepository } from '../infra/repository/tips.repository';
 import { UsersService } from '../users/users.service';
 import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { HouseService } from '../house/house.service';
+import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { normalizeBetData } from '../bet/bet-normalization';
 import { createMatchCache, matchEvent } from '../bet/event-matching';
@@ -64,6 +65,7 @@ export class TipsService {
     private readonly betService: BetService,
     private readonly houseService: HouseService,
     private readonly sportEventRepository: SportEventRepository,
+    private readonly deliverySync: TipDeliverySyncService,
   ) {}
 
   // Equivalente do botão "Planilhar" do /pendentes: grava a aposta na hora,
@@ -95,8 +97,8 @@ export class TipsService {
     // Casa editada que não bate com nenhuma cadastrada pede a casa em Editar,
     // em vez de voltar calada pra do canal.
     const houseText = delivery && extractHouseFromText(delivery.text) ? delivery.text : tip.text;
-    const houseId =
-      overrides.houseId ?? (await this.houseService.resolveHouseIdFromText(houseText));
+    const tipHouseId = await this.houseService.resolveHouseIdFromText(houseText);
+    const houseId = overrides.houseId ?? tipHouseId;
     if (!houseId)
       throw new BadRequestException(
         'Não reconheci a casa dessa tip. Escolha a casa em Editar.',
@@ -127,6 +129,18 @@ export class TipsService {
         tipId,
         { source: 'app', sourceType: 'manual' },
       );
+      // A cópia da tip no Telegram continuava "pendente" com Planilhar ativo
+      // depois de planilhar pelo app. Casa trocada em Editar (pegou em outra
+      // casa) aparece no banner, como no Planilhar da casa alternativa do bot.
+      const houseName =
+        houseId !== tipHouseId
+          ? ((await this.houseService.getAllHouses()).find((h) => h.id === houseId)?.name ?? null)
+          : null;
+      await this.deliverySync.sync({ id: userId }, tipId, {
+        kind: 'planilhado',
+        betId: bet.id,
+        houseName,
+      });
       return { bet, alreadyExisted: false };
     } catch (error) {
       // Clique duplo: os dois passaram pela consulta acima antes de qualquer

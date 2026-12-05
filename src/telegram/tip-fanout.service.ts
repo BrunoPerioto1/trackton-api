@@ -21,6 +21,8 @@ import {
 import { errorArgs } from '../common/utils/log';
 import { HouseService } from '../house/house.service';
 import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
+import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
+import { TipDeliverySyncService } from './tip-delivery-sync.service';
 
 // DMs ao mesmo tempo no fan-out. O Telegram aceita ~30/s por bot; 8 em voo
 // deixa folga pro resto do bot continuar respondendo.
@@ -47,23 +49,17 @@ export class TipFanoutService {
     private readonly tipsService: TipsService,
     private readonly tipsGroup: TipsGroupService,
     private readonly houseService: HouseService,
+    private readonly deliverySync: TipDeliverySyncService,
   ) {}
 
   isTipsGroup(chatId: number): boolean {
     return this.tipsGroup.isTipsGroup(chatId);
   }
 
-  tipsCopyKeyboard(tipId?: number) {
-    const suffix = tipId !== undefined ? `:${tipId}` : '';
-    return {
-      inline_keyboard: [
-        [
-          { text: 'Planilhar', callback_data: `planilhar${suffix}` },
-          { text: '✏️ Editar', callback_data: `editar${suffix}` },
-          { text: '❌ Caiu', callback_data: `aposta_caiu${suffix}` },
-        ],
-      ],
-    };
+  // O teclado sai do texto da cópia: casa alternativa ganha o próprio
+  // Planilhar, casa recusada perde o dela (ver tip-keyboard.util).
+  tipsCopyKeyboard(tipId?: number, text?: string) {
+    return tipsCopyKeyboard(tipId, text);
   }
 
   // Fan-out: dado o texto de uma tip postada no grupo Tips (chatId/messageId
@@ -253,7 +249,7 @@ export class TipFanoutService {
 ${line}`;
       }
 
-      const keyboard = showKeyboard ? this.tipsCopyKeyboard(tip.id) : undefined;
+      const keyboard = showKeyboard ? this.tipsCopyKeyboard(tip.id, outgoingText) : undefined;
       const sent = hasMedia
         ? await this.bot.telegram.copyMessage(
             user.telegramUserId as number,
@@ -328,59 +324,21 @@ ${line}`;
     return true;
   }
 
-  // Edita a última cópia de DM conhecida pra essa (tip, usuário) — marca o
-  // mesmo banner "✅ PLANILHADO"/"❌ APOSTA CAIU" que já aparece quando se
-  // clica direto na mensagem, só que a partir da ação feita na lista do
-  // /pendentes. Sem delivery salva (tip antiga, de antes dessa mudança) não
-  // tem o que editar — segue sem erro, só não atualiza a mensagem original.
+  // Marca o banner "✅ PLANILHADO"/"❌ APOSTA CAIU" na cópia que o usuário
+  // recebeu quando ele resolve por outro lugar (lista do /pendentes, print
+  // vinculado), ou devolve o card pro estado pendente ('pendente', no
+  // Desfazer). Sem delivery salva não tem o que editar.
   async markDeliveredMessage(
     user: { id: number; telegramUserId: number | null },
     tipId: number,
-    kind: 'planilhado' | 'caiu',
+    kind: 'planilhado' | 'caiu' | 'pendente',
+    betId?: number,
   ) {
     if (!user.telegramUserId) return;
-    try {
-      const delivery = await this.tipsService.findDelivery(tipId, user.id);
-      if (!delivery) return;
-
-      const prefix = kind === 'caiu' ? '❌ APOSTA CAIU' : '✅ PLANILHADO';
-      const novoTexto = `${prefix}\n\n${delivery.text}`;
-      const keyboard =
-        kind === 'caiu'
-          ? {
-              inline_keyboard: [
-                [{ text: '↩️ Voltar', callback_data: `voltar:${tipId}` }],
-              ],
-            }
-          : {
-              inline_keyboard: [
-                [{ text: '✅ Planilhado', callback_data: 'done' }],
-              ],
-            };
-
-      if (delivery.hasMedia) {
-        await this.bot.telegram.editMessageCaption(
-          user.telegramUserId,
-          delivery.messageId,
-          undefined,
-          novoTexto,
-          {
-            reply_markup: keyboard,
-          },
-        );
-      } else {
-        await this.bot.telegram.editMessageText(
-          user.telegramUserId,
-          delivery.messageId,
-          undefined,
-          novoTexto,
-          {
-            reply_markup: keyboard,
-          },
-        );
-      }
-    } catch (err) {
-      this.logger.error(...errorArgs(`⚠️ Não foi possível atualizar a mensagem original da tip (tipId=${tipId})`, err));
-    }
+    await this.deliverySync.sync(
+      user,
+      tipId,
+      kind === 'planilhado' ? { kind, betId } : { kind },
+    );
   }
 }

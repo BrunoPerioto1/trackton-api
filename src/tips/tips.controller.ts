@@ -24,6 +24,7 @@ import {
 import { User } from '../common/decorators/user.decorator';
 import { ProGuard } from '../common/guards/pro.guard';
 import { TipsService } from './tips.service';
+import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { PlanilharTipDto, TipFilterDto, TipsListResponseDto } from './dto/tip.dto';
 
 @ApiTags('Tips')
@@ -31,7 +32,10 @@ import { PlanilharTipDto, TipFilterDto, TipsListResponseDto } from './dto/tip.dt
 @UseGuards(AuthGuard('jwt'))
 @ApiBearerAuth()
 export class TipsController {
-  constructor(private readonly tipsService: TipsService) {}
+  constructor(
+    private readonly tipsService: TipsService,
+    private readonly deliverySync: TipDeliverySyncService,
+  ) {}
 
   @Get()
   @ApiOperation({
@@ -77,6 +81,8 @@ export class TipsController {
     const tip = await this.tipsService.findById(id);
     if (!tip) throw new NotFoundException('Tip não encontrada.');
     await this.tipsService.dismissTip(id, userId);
+    // A cópia no Telegram fica igual à tela: "❌ APOSTA CAIU" + Voltar.
+    await this.deliverySync.sync({ id: userId }, id, { kind: 'caiu' });
   }
 
   @Delete(':id/dismiss')
@@ -88,5 +94,7 @@ export class TipsController {
     @User('userId') userId: number,
   ) {
     await this.tipsService.undismissTip(id, userId);
+    // E volta a oferecer Planilhar/Editar/Caiu.
+    await this.deliverySync.sync({ id: userId }, id, { kind: 'pendente' });
   }
 }
