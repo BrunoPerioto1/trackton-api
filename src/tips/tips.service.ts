@@ -5,6 +5,8 @@ import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { HouseService } from '../house/house.service';
 import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
+import { extractAltHouses } from '../telegram/utils/alt-house.util';
+import { compactTipText } from '../telegram/utils/tip-text.util';
 import { normalizeBetData } from '../bet/bet-normalization';
 import { createMatchCache, matchEvent } from '../bet/event-matching';
 import {
@@ -189,6 +191,7 @@ export class TipsService {
     const user = await this.usersService.findById(userId);
     const minPercentFilter =
       user?.minPercentFilter != null ? Number(user.minPercentFilter) : null;
+    const refusedHouseIds = user?.refusedHouseIds ?? [];
     const uid = userId as UserId;
     const filter = { status, q };
     // A casa da tip só existe como texto e é casada por nome com as casas
@@ -238,9 +241,34 @@ export class TipsService {
         extractRecommendedStakeFromText(row.deliveryText ?? '') ??
         computeStake(row.percent, limit, banca);
 
+      // Outras casas da mesma tip ("2,45 @1,92 https://stake…"): a cópia
+      // entregue já traz a linha pronta; sem ela, monta a partir do canal.
+      // Só as cadastradas: é pelo id que o Planilhar grava a casa.
+      const altHouses = extractAltHouses(
+        row.deliveryText ?? compactTipText(row.text, undefined, banca).text,
+      ).flatMap((alt) => {
+        const altId = houseIdOf(alt.name);
+        if (altId === null || altId === houseId) return [];
+        const altStake =
+          alt.stake ?? (banca ? Number(((alt.percent / 100) * banca).toFixed(2)) : null);
+        return [
+          {
+            house: houses?.find((h) => h.id === altId)?.name ?? alt.name,
+            houseId: altId,
+            odd: alt.odd,
+            percent: alt.percent,
+            recommendedStake: altStake,
+            potentialProfit:
+              altStake !== null ? Number((altStake * (alt.odd - 1)).toFixed(2)) : null,
+          },
+        ];
+      });
+
       return {
         id: Number(row.id),
         createdAt: row.createdAt,
+        altHouses,
+        houseRefused: houseId !== null && refusedHouseIds.includes(houseId),
         status: row.betId != null ? 'planilhada' : row.dismissalId != null ? 'caiu' : 'pending',
         betId: row.betId != null ? Number(row.betId) : null,
         // Nome cadastrado quando casou: o canal escreve "bet365", a lista de

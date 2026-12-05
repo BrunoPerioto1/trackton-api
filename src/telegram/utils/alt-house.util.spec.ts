@@ -81,3 +81,13 @@ describe('tipsCopyKeyboard', () => {
     ]);
   });
 });
+
+describe('tipsCopyKeyboard depois do ✏️ Editar', () => {
+  it('casa principal trocada pra alternativa não repete o botão', () => {
+    const editado = card.replace('🏠 Cloudbet', '🏠 Stake');
+    const textos = tipsCopyKeyboard(7, editado)
+      .inline_keyboard.flat()
+      .map((b) => b.text);
+    expect(textos).toEqual(['Planilhar', '✏️ Editar', '❌ Caiu']);
+  });
+});

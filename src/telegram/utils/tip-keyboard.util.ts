@@ -22,9 +22,16 @@ export function tipsCopyKeyboard(
   text?: string,
 ): InlineKeyboardMarkup {
   const suffix = tipId !== undefined ? `:${tipId}` : '';
-  const alts = tipId !== undefined ? extractAltHouses(text) : [];
-  const refused = !!text && /^\s*🚫 Você recusou a /m.test(text);
   const house = text ? extractHouseFromText(text) : null;
+  // O índice do botão é a posição na cópia, então a casa repetida (o ✏️
+  // Editar trocou a principal pra ela) some sem renumerar as outras.
+  const alts =
+    tipId !== undefined
+      ? extractAltHouses(text)
+          .map((alt, i) => ({ ...alt, i }))
+          .filter((alt) => alt.name.toLowerCase() !== house?.toLowerCase())
+      : [];
+  const refused = !!text && /^\s*🚫 Você recusou a /m.test(text);
 
   const actions: InlineKeyboardButton[] = [
     { text: '✏️ Editar', callback_data: `editar${suffix}` },
@@ -40,9 +47,9 @@ export function tipsCopyKeyboard(
       ],
     };
 
-  const altButtons: InlineKeyboardButton[] = alts.map((alt, i) => ({
+  const altButtons: InlineKeyboardButton[] = alts.map((alt) => ({
     text: `Planilhar na ${shortName(alt.name)}`,
-    callback_data: `planilhar_alt${suffix}:${i}`,
+    callback_data: `planilhar_alt${suffix}:${alt.i}`,
   }));
   const main: InlineKeyboardButton = {
     text: house ? `Planilhar na ${shortName(house)}` : 'Planilhar',

@@ -89,7 +89,36 @@ export class PlanilharTipDto {
   houseId?: number;
 }
 
+export class TipAltHouseDto {
+  @ApiProperty()
+  house!: string;
+
+  @ApiProperty({ description: 'Casa cadastrada' })
+  houseId!: number;
+
+  @ApiProperty()
+  odd!: number;
+
+  @ApiProperty({ description: 'Valor (EV) nessa casa' })
+  percent!: number;
+
+  @ApiProperty({ nullable: true, description: 'Stake pela banca do usuário' })
+  recommendedStake!: number | null;
+
+  @ApiProperty({ nullable: true })
+  potentialProfit!: number | null;
+}
+
 export class TipItemDto {
+  @ApiProperty({
+    type: [TipAltHouseDto],
+    description: 'Outras casas onde a mesma tip vale (linha "@odd link" do canal)',
+  })
+  altHouses!: TipAltHouseDto[];
+
+  @ApiProperty({ description: 'A casa principal está nas recusadas do Perfil' })
+  houseRefused!: boolean;
+
   @ApiProperty()
   id!: number;
 
