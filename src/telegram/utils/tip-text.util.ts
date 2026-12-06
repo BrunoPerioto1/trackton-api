@@ -187,7 +187,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     if (i === pctIdx || i === justaIdx) out[i] = null;
     else if (/^\s*🏠/.test(l) && /\.[a-z]{2,}\b/i.test(l)) {
       // "Stake.com" vira link sozinho no Telegram: fica só o nome.
-      out[i] = l.replace(/^(\s*🏠\s*)(.+)$/u, (_, p, n) => p + n.replace(/\.[a-z.]{2,}$/i, ''));
+      out[i] = l.replace(/^(\s*🏠\s*)(.+)$/u, (_, p: string, n: string) => p + n.replace(/\.[a-z.]{2,}$/i, ''));
     }
     else if (!KEEP_LINE.test(l) && DROP_LINES.some((re) => re.test(l))) out[i] = null;
     else if (/Limite da aposta:/i.test(l) && !URL_ANY.test(l)) {
