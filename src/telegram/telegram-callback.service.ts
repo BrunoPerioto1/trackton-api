@@ -8,7 +8,14 @@ import { PendentesService } from './pendentes.service';
 import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { EDIT_PROMPT_INSTRUCTIONS } from './messages.const';
 import type { InlineKeyboardMarkup, MessageEntity } from 'telegraf/types';
-import { escapeHtml, withPrefix, withoutPrefix, type Body } from './utils/tip-text.util';
+import {
+  DISCARDED_BANNER,
+  DISCARDED_BANNER_RE,
+  escapeHtml,
+  withPrefix,
+  withoutPrefix,
+  type Body,
+} from './utils/tip-text.util';
 import {
   extractGameFromText,
   extractHouseFromText,
@@ -334,7 +341,7 @@ export class TelegramCallbackService {
         await ctx.answerCbQuery('❌ Não consegui ler o texto da mensagem.');
         return;
       }
-      if (text.startsWith('❌ APOSTA CAIU')) {
+      if (DISCARDED_BANNER_RE.test(text)) {
         await ctx.answerCbQuery('Já marcado.');
         return;
       }
@@ -344,7 +351,7 @@ export class TelegramCallbackService {
         // dependem um do outro: em paralelo, o clique espera a mais lenta das
         // duas em vez da soma.
         await Promise.all([
-          editBody(withPrefix(body, '❌ APOSTA CAIU\n\n'), {
+          editBody(withPrefix(body, DISCARDED_BANNER), {
             inline_keyboard: [[{ text: '↩️ Voltar', callback_data: voltarData }]],
           }),
           tipId !== null
@@ -353,9 +360,9 @@ export class TelegramCallbackService {
                 .then((user) => (user ? this.tipsService.dismissTip(tipId, user.id) : undefined))
             : undefined,
         ]);
-        await ctx.answerCbQuery('❌ Marcado como aposta caiu!');
+        await ctx.answerCbQuery('❌ Tip descartada!');
       } catch (err) {
-        this.logger.error(...errorArgs('❌ Erro ao marcar aposta caiu', err));
+        this.logger.error(...errorArgs('❌ Erro ao descartar tip', err));
         await ctx.answerCbQuery('❌ Erro ao marcar.');
       }
       return;
@@ -367,7 +374,7 @@ export class TelegramCallbackService {
         return;
       }
       try {
-        const restaurado = withoutPrefix(body, /^❌ APOSTA CAIU\n\n/);
+        const restaurado = withoutPrefix(body, DISCARDED_BANNER_RE);
         await editBody(
           restaurado,
           this.tipFanoutService.tipsCopyKeyboard(tipId ?? undefined, restaurado.text),
@@ -468,7 +475,7 @@ export class TelegramCallbackService {
           const marked = await this.tipsService.dismissTip(tipId, user.id);
           await this.tipFanoutService.markDeliveredMessage(user, tipId, 'caiu');
           await ctx.answerCbQuery(
-            marked ? `❌ ${label}: marcada como caiu.` : 'Já estava marcada.',
+            marked ? `❌ ${label}: descartada.` : 'Já estava descartada.',
           );
           if (marked) undo = { tipId, kind: 'caiu', label };
         } else {

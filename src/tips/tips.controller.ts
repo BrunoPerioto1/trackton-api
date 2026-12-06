@@ -81,7 +81,7 @@ export class TipsController {
     const tip = await this.tipsService.findById(id);
     if (!tip) throw new NotFoundException('Tip não encontrada.');
     await this.tipsService.dismissTip(id, userId);
-    // A cópia no Telegram fica igual à tela: "❌ APOSTA CAIU" + Voltar.
+    // A cópia no Telegram fica igual à tela: "❌ DESCARTADA" + Voltar.
     await this.deliverySync.sync({ id: userId }, id, { kind: 'caiu' });
   }
 

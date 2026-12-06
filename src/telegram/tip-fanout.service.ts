@@ -17,6 +17,8 @@ import {
   compactTipText,
   stripBoilerplateParagraphs,
   tidyLinkEntities,
+  withPrefix,
+  DISCARDED_BANNER,
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
 import { HouseService } from '../house/house.service';
@@ -249,23 +251,34 @@ export class TipFanoutService {
 ${line}`;
       }
 
-      const keyboard = showKeyboard ? this.tipsCopyKeyboard(tip.id, outgoingText) : undefined;
+      // Casa recusada com aviso: a cópia já chega descartada (some do
+      // /pendentes), com o Voltar pra quem apostar mesmo assim. A delivery
+      // guarda o texto sem o selo, igual a uma descartada pelo botão.
+      const autoDiscard = showKeyboard && !!refusedHouseName;
+      const shown = autoDiscard
+        ? withPrefix({ text: outgoingText, entities: outgoingEntities }, DISCARDED_BANNER)
+        : { text: outgoingText, entities: outgoingEntities };
+      const keyboard = autoDiscard
+        ? { inline_keyboard: [[{ text: '↩️ Voltar', callback_data: `voltar:${tip.id}` }]] }
+        : showKeyboard
+          ? this.tipsCopyKeyboard(tip.id, outgoingText)
+          : undefined;
       const sent = hasMedia
         ? await this.bot.telegram.copyMessage(
             user.telegramUserId as number,
             chatId,
             messageId,
             {
-              caption: outgoingText,
-              caption_entities: outgoingEntities,
+              caption: shown.text,
+              caption_entities: shown.entities,
               reply_markup: keyboard,
             },
           )
         : await this.bot.telegram.sendMessage(
             user.telegramUserId as number,
-            outgoingText,
+            shown.text,
             {
-              entities: outgoingEntities,
+              entities: shown.entities,
               reply_markup: keyboard,
             },
           );
@@ -274,7 +287,7 @@ ${line}`;
       // então nem faz sentido guardar delivery pra essa cópia.
       if (showKeyboard) {
         // Guarda essa cópia (texto/entidades exatos) pra dar pra editar depois
-        // — é o que permite o /pendentes marcar "✅ PLANILHADO"/"❌ APOSTA CAIU"
+        // — é o que permite o /pendentes marcar "✅ PLANILHADO"/"❌ DESCARTADA"
         // direto na mensagem que o usuário recebeu, mesmo resolvendo pela lista
         // em vez de clicar na mensagem original.
         await this.tipsService.saveDelivery({
@@ -285,6 +298,7 @@ ${line}`;
           text: outgoingText,
           entities: outgoingEntities ?? null,
         });
+        if (autoDiscard) await this.tipsService.dismissTip(tip.id, user.id);
       }
     } catch (err) {
       this.logger.error(...errorArgs(`⚠️ Não foi possível enviar tip para o usuário (telegramUserId=${user.telegramUserId})`, err));
@@ -324,7 +338,7 @@ ${line}`;
     return true;
   }
 
-  // Marca o banner "✅ PLANILHADO"/"❌ APOSTA CAIU" na cópia que o usuário
+  // Marca o banner "✅ PLANILHADO"/"❌ DESCARTADA" na cópia que o usuário
   // recebeu quando ele resolve por outro lugar (lista do /pendentes, print
   // vinculado), ou devolve o card pro estado pendente ('pendente', no
   // Desfazer). Sem delivery salva não tem o que editar.

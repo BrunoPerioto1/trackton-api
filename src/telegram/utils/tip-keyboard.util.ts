@@ -35,7 +35,7 @@ export function tipsCopyKeyboard(
 
   const actions: InlineKeyboardButton[] = [
     { text: '✏️ Editar', callback_data: `editar${suffix}` },
-    { text: '❌ Caiu', callback_data: `aposta_caiu${suffix}` },
+    { text: '❌ Descartar', callback_data: `aposta_caiu${suffix}` },
   ];
   if (!alts.length)
     return {
