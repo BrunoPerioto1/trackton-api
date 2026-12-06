@@ -148,7 +148,7 @@ export class PendentesService {
           callback_data: `lista_planilhar:${tip.id}:${currentPage}`,
         },
         {
-          text: `${tag} ❌ Caiu`,
+          text: `${tag} ❌ Descartar`,
           callback_data: `lista_caiu:${tip.id}:${currentPage}`,
         },
         {

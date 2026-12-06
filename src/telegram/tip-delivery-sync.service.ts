@@ -4,7 +4,7 @@ import { Telegraf } from 'telegraf';
 import { TELEGRAM_BOT } from './telegram-bot.provider';
 import { TipsRepository } from '../infra/repository/tips.repository';
 import { UsersRepository } from '../infra/repository/users.repository';
-import { withPrefix, type Body } from './utils/tip-text.util';
+import { DISCARDED_BANNER, withPrefix, type Body } from './utils/tip-text.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { errorArgs } from '../common/utils/log';
 import type { TipId } from '../db_types/Tips';
@@ -63,7 +63,7 @@ export class TipDeliverySyncService {
       let novo = body;
       let keyboard;
       if (state.kind === 'caiu') {
-        novo = withPrefix(body, '❌ APOSTA CAIU\n\n');
+        novo = withPrefix(body, DISCARDED_BANNER);
         keyboard = {
           inline_keyboard: [
             [{ text: '↩️ Voltar', callback_data: `voltar:${tipId}` }],

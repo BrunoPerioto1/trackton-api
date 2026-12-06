@@ -291,8 +291,13 @@ export interface Body<E extends PositionedEntity = PositionedEntity> {
   entities?: E[];
 }
 
+// Selo de tip descartada (botão "❌ Descartar" ou casa recusada com aviso).
+// O regex também tira o selo antigo, "❌ APOSTA CAIU", das mensagens de antes.
+export const DISCARDED_BANNER = '❌ DESCARTADA\n\n';
+export const DISCARDED_BANNER_RE = /^❌ (DESCARTADA|APOSTA CAIU)\n\n/;
+
 // Os botões reescrevem a mensagem com um status no topo ("✅ PLANILHADO",
-// "❌ APOSTA CAIU"). Editar só com texto apaga os links embutidos e o negrito,
+// "❌ DESCARTADA"). Editar só com texto apaga os links embutidos e o negrito,
 // então as entidades andam junto, deslocadas pelo prefixo.
 export function withPrefix<E extends PositionedEntity>(body: Body<E>, prefix: string): Body<E> {
   return {
