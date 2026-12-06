@@ -29,6 +29,7 @@ export default interface UsersTable {
   hasVpn: ColumnType<boolean, boolean | undefined, boolean>; // verificador de acesso às casas
   hasCrypto: ColumnType<boolean, boolean | undefined, boolean>;
   refusedHouseIds: ColumnType<number[], number[] | undefined, number[]>; // casas que o usuário não aposta
+  refusedHouseSkipIds: ColumnType<number[], number[] | undefined, number[]>; // recusadas que nem chegam (o resto chega com aviso)
   refusedHouseMode: ColumnType<RefusedHouseMode, RefusedHouseMode | undefined, RefusedHouseMode>;
   failedLoginAttempts: ColumnType<number, number | undefined, number>;
   lockedUntil: ColumnType<Date | null, Date | null, Date | null>;

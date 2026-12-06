@@ -2,22 +2,24 @@ import { refusedHouseDecision, refusedHouseLine } from './refused-house.util';
 
 describe('refusedHouseDecision', () => {
   it('casa fora da lista segue normal', () => {
-    expect(refusedHouseDecision(3, { refusedHouseIds: [1, 2], refusedHouseMode: 'skip' })).toBe('send');
+    expect(refusedHouseDecision(3, { refusedHouseIds: [1, 2], refusedHouseSkipIds: [1, 2] })).toBe('send');
   });
 
   it('tip sem casa cadastrada segue normal', () => {
-    expect(refusedHouseDecision(null, { refusedHouseIds: [1], refusedHouseMode: 'skip' })).toBe('send');
+    expect(refusedHouseDecision(null, { refusedHouseIds: [1], refusedHouseSkipIds: [1] })).toBe('send');
   });
 
-  it('casa recusada no modo aviso', () => {
-    expect(refusedHouseDecision(2, { refusedHouseIds: [2], refusedHouseMode: 'warn' })).toBe('warn');
+  it('cada casa tem a sua ação', () => {
+    const user = { refusedHouseIds: [1, 2], refusedHouseSkipIds: [2] };
+    expect(refusedHouseDecision(1, user)).toBe('warn');
+    expect(refusedHouseDecision(2, user)).toBe('skip');
   });
 
-  it('casa recusada no modo não enviar', () => {
-    expect(refusedHouseDecision(2, { refusedHouseIds: [2], refusedHouseMode: 'skip' })).toBe('skip');
+  it('skip sem estar recusada não vale', () => {
+    expect(refusedHouseDecision(2, { refusedHouseIds: [], refusedHouseSkipIds: [2] })).toBe('send');
   });
 
-  it('sem modo definido cai no aviso', () => {
+  it('sem lista de não enviar cai no aviso', () => {
     expect(refusedHouseDecision(2, { refusedHouseIds: [2] })).toBe('warn');
   });
 

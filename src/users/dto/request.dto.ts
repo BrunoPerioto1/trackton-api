@@ -121,6 +121,13 @@ export class UpdateUserRequestDTO extends PartialType(OmitType(CreateUserRequest
   @IsInt({ each: true })
   refusedHouseIds?: number[];
 
+  @ApiProperty({ required: false, type: [Number], description: 'Recusadas cuja tip nem chega (as outras chegam com aviso)' })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsInt({ each: true })
+  refusedHouseSkipIds?: number[];
+
   @ApiProperty({ required: false, enum: ['warn', 'skip'], description: 'Tip de casa recusada: avisa ou não envia' })
   @IsOptional()
   @IsIn(['warn', 'skip'])

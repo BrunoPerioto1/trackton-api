@@ -189,6 +189,8 @@ export class UsersService {
     if (params.hasCrypto !== undefined) fields.hasCrypto = params.hasCrypto;
     if (params.refusedHouseIds !== undefined)
       fields.refusedHouseIds = [...new Set(params.refusedHouseIds)];
+    if (params.refusedHouseSkipIds !== undefined)
+      fields.refusedHouseSkipIds = [...new Set(params.refusedHouseSkipIds)];
     if (params.refusedHouseMode !== undefined) fields.refusedHouseMode = params.refusedHouseMode;
 
     const updated = await this.usersRepository.updateUser(

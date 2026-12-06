@@ -56,6 +56,9 @@ export class UserDto {
   @ApiProperty({ type: [Number] })
   refusedHouseIds!: number[];
 
+  @ApiProperty({ type: [Number] })
+  refusedHouseSkipIds!: number[];
+
   @ApiProperty({ enum: ['warn', 'skip'] })
   refusedHouseMode!: 'warn' | 'skip';
 
