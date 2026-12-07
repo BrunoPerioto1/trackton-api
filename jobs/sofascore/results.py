@@ -58,10 +58,11 @@ if TYPE_CHECKING:
 # ---------------- config ----------------
 EMULATION = "Chrome149"
 HOSTS = [
-    "https://api.sofascore.com/api/v1",
+    # www primeiro: pelo proxy o api. toma 403 sempre (visto em 2026-12-07).
     "https://www.sofascore.com/api/v1",
+    "https://api.sofascore.com/api/v1",
 ]
-DELAY_MIN, DELAY_MAX = 3.0, 5.0
+DELAY_MIN, DELAY_MAX = 1.0, 2.0
 RETRIES = 3
 PROVIDER = "sofascore"
 
@@ -125,7 +126,9 @@ def novo_client() -> Client:
 async def fetch(client: Client, path: str) -> dict | None:
     """GET com retry/backoff. 404 -> None."""
     global requests_feitos
-    hosts = list(HOSTS)
+    # Mesma lista do modulo: a troca de host depois de um 403 vale pro resto
+    # da execucao, e nao so' pra este request.
+    hosts = HOSTS
     trocou_host = False
     for tentativa in range(RETRIES):
         requests_feitos += 1
