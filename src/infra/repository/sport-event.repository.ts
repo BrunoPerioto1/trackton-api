@@ -66,4 +66,14 @@ export class SportEventRepository {
 
     return rows;
   }
+
+  // Ultima vez que o coletor gravou alguma coisa. E' o sinal de que a coleta
+  // parou: sem jogo novo, aposta nova fica sem vinculo e sem liquidacao.
+  async lastFetchedAt(): Promise<Date | null> {
+    const row = await this.dbRead
+      .selectFrom('sportEvents')
+      .select((eb) => eb.fn.max('fetchedAt').as('last'))
+      .executeTakeFirst();
+    return row?.last ? new Date(row.last as unknown as string) : null;
+  }
 }

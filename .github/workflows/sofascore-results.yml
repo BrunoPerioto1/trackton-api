@@ -51,6 +51,15 @@ jobs:
           cache: pip
           cache-dependency-path: jobs/sofascore/requirements.txt
       - run: pip install -r jobs/sofascore/requirements.txt
+      # Antes do placar: casa com um jogo as pendentes que ficaram sem vinculo
+      # (o matching da criacao so' olha o cache daquele momento). Tambem avisa
+      # os admins no Telegram se a coleta de jogos estiver parada. So' banco,
+      # nenhum request ao SofaScore. Falha aqui nao impede o placar.
+      - name: Revincular pendentes sem jogo
+        if: ${{ env.API_URL != '' && env.CRON_SECRET != '' }}
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --max-time 120             -X POST "$API_URL/settlement/rematch-cron"             -H "Authorization: Bearer $CRON_SECRET"
       - run: python jobs/sofascore/results.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

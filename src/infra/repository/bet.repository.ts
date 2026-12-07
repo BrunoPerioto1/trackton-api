@@ -110,6 +110,52 @@ export class BetRepository {
     return result;
   }
 
+  // Pendentes que ficaram sem jogo: o matching so' roda na criacao, e com
+  // sport_events parado (out-dez/2026) a aposta ficava sem evento pra sempre.
+  // Multipla que ja' tem perna casada fica de fora: ela tem o que liquidar.
+  async findPendingUnmatched(desde: Date, limite: number) {
+    return this.dbRead
+      .selectFrom("bets as b")
+      .innerJoin("betResults as br", "br.betId", "b.id")
+      .select(["b.id", "b.game", "b.market", "b.sport", "b.betTime"])
+      .where("br.resultId", "=", ResultIdEnum.PENDING as ResultId)
+      .where("b.deletedAt", "is", null)
+      .where("b.eventExternalId", "is", null)
+      .where("b.betTime", ">=", desde)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom("betEvents as be")
+              .select("be.betId")
+              .whereRef("be.betId", "=", "b.id"),
+          ),
+        ),
+      )
+      .orderBy("b.betTime", "desc")
+      .limit(limite)
+      .execute();
+  }
+
+  // So' preenche: aposta que ganhou evento no meio do caminho (edicao do
+  // usuario) nao e' sobrescrita pelo reprocessamento.
+  async attachEvent(
+    betId: BetId,
+    evento: Pick<
+      UpdateBet,
+      "eventExternalId" | "eventProvider" | "eventStartAt" | "eventMatchConfidence"
+    >,
+  ) {
+    const res = await this.dbWrite
+      .updateTable("bets")
+      .set({ ...evento, updatedAt: new Date() })
+      .where("id", "=", betId)
+      .where("eventExternalId", "is", null)
+      .where("deletedAt", "is", null)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows ?? 0) > 0;
+  }
+
   // Um jogo por confronto de uma multipla de varios jogos. Fora da transacao da
   // aposta de proposito: e' consultivo como o evento da aposta — planilhar
   // nunca pode falhar por causa disso. Ver migrations/20260915_bet_events.sql.

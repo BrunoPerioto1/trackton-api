@@ -1,0 +1,56 @@
+# Recupera apostas que ficaram sem jogo porque a coleta esteve parada.
+#
+# 1. backfill.py traz pra sport_events os jogos JA' disputados dos ultimos N
+#    dias (events/last por competicao). Uns 200 requests pelo proxy.
+# 2. POST /settlement/rematch-cron refaz o casamento das pendentes sem vinculo.
+# 3. results.py busca o placar delas e /settlement/cron calcula as propostas.
+#
+# Nada e' liquidado: as propostas continuam esperando confirmacao do usuario.
+# Rodar na mao, so' quando precisar.
+name: sofascore-backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      dias:
+        description: 'Quantos dias para tras buscar jogos e revincular apostas'
+        required: false
+        default: '30'
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    env:
+      PROXY_URL: ${{ secrets.PROXY_URL }}
+      API_URL: ${{ secrets.API_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - if: env.PROXY_URL == ''
+        uses: ./.github/actions/warp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: jobs/sofascore/requirements.txt
+      - run: pip install -r jobs/sofascore/requirements.txt
+      - name: Jogos passados
+        working-directory: jobs/sofascore
+        run: python backfill.py
+        env:
+          DIAS: ${{ inputs.dias }}
+      - name: Revincular pendentes
+        run: |
+          curl --fail --silent --show-error --max-time 300 \
+            -X POST "$API_URL/settlement/rematch-cron?dias=${{ inputs.dias }}" \
+            -H "Authorization: Bearer $CRON_SECRET"
+      - name: Placar das revinculadas
+        run: python jobs/sofascore/results.py
+      - name: Calcular propostas de conferencia
+        if: ${{ always() }}
+        run: |
+          curl --fail --silent --show-error --max-time 90 \
+            -X POST "$API_URL/settlement/cron" \
+            -H "Authorization: Bearer $CRON_SECRET"

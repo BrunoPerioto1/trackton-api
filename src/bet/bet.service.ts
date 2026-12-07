@@ -121,6 +121,43 @@ export class BetService {
     }
   }
 
+  // Refaz o casamento das pendentes que ficaram sem jogo. Mesmo resolveEvent
+  // da criacao, mesmo limiar de confianca: so' muda o momento. Chamado pelo
+  // job de placar antes de buscar os resultados (POST /settlement/rematch-cron).
+  async rematchPending(dias: number, limite = 500) {
+    const desde = new Date(Date.now() - dias * 24 * 60 * 60 * 1000);
+    const apostas = await this.betRepository.findPendingUnmatched(desde, limite);
+    let vinculadas = 0;
+    let pernas = 0;
+    for (const bet of apostas) {
+      const resolved = await this.resolveEvent(
+        bet.game,
+        bet.market,
+        bet.sport,
+        bet.betTime,
+      );
+      try {
+        if (resolved.evento.eventExternalId) {
+          if (await this.betRepository.attachEvent(bet.id, resolved.evento)) {
+            vinculadas++;
+          }
+        }
+        if (resolved.pernas.length) {
+          await this.betRepository.saveBetEvents(bet.id, resolved.pernas);
+          pernas += resolved.pernas.length;
+        }
+      } catch (error) {
+        this.logger.warn(
+          `[EVENT_REMATCH] betId=${bet.id} ${(error as Error).message}`,
+        );
+      }
+    }
+    this.logger.log(
+      `[EVENT_REMATCH] candidatas=${apostas.length} vinculadas=${vinculadas} pernas=${pernas}`,
+    );
+    return { candidatas: apostas.length, vinculadas, pernas };
+  }
+
   // tipId é opcional e não faz parte do CreateBetDto público da API HTTP —
   // só o TelegramService passa isso, pra ligar a aposta à tip do grupo que
   // deu origem a ela (usado pelo /pendentes pra saber o que já foi tratado).
