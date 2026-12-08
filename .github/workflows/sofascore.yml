@@ -14,14 +14,23 @@ on:
     # Seg e qui, 11:00 BRT. A coleta pega os proximos 30 dias, entao 2x por
     # semana ja cobre.
     - cron: '0 14 * * 1,4'
+    # Todo dia, 08:00 BRT: agenda de amanha (futebol, volei, hoquei, handebol),
+    # todas as ligas por pais. Ver AGENDA_ESPORTES em collect.py.
+    - cron: '0 11 * * *'
   workflow_dispatch:
+    inputs:
+      coleta:
+        description: 'ligas (scanner) ou agenda (por pais)'
+        type: choice
+        options: [ligas, agenda]
+        default: ligas
 
 jobs:
   collect:
     runs-on: ubuntu-latest
     env:
       PROXY_URL: ${{ secrets.PROXY_URL }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - if: env.PROXY_URL == ''
@@ -35,3 +44,4 @@ jobs:
       - run: python jobs/sofascore/collect.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          COLETA: ${{ github.event.schedule == '0 11 * * *' && 'agenda' || inputs.coleta || 'ligas' }}

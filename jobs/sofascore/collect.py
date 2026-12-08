@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import os
 import random
+import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -43,6 +44,17 @@ MAX_PAGINAS = 5
 RETENCAO_DIAS = 5  # jogo que ja aconteceu sai da tabela (cobre tip vista dias depois)
 
 PROVIDER = "sofascore"
+
+# Agenda do dia por pais (COLETA=agenda), pros esportes em que as tips vem de
+# dezenas de ligas pequenas: cadastrar liga por liga nao alcanca. No futebol,
+# e' o que fecha as multiplas, que precisam de TODAS as pernas no cache.
+# Basquete fica no modo por liga (ja casa 84%); tenis custa 10x por pais.
+# Medido em 2026-12-08: ~175 requests (~5 min) e ~0,3 MB comprimido por dia.
+# So' o dia seguinte em BRT: o "hoje" veio na execucao de ontem, e buscar os
+# dois dobraria o tempo. Jogo marcado no proprio dia fica de fora.
+AGENDA_ESPORTES = ("football", "volleyball", "ice-hockey", "handball")
+AGENDA_DIAS_A_FRENTE = (1,)
+BRT = timezone(timedelta(hours=-3))
 
 HEADERS = {
     "Accept": "*/*",
@@ -139,13 +151,29 @@ async def pausa() -> None:
     await asyncio.sleep(random.uniform(DELAY_MIN, DELAY_MAX))
 
 
+# Mesma regra de isFeminino em src/bet/event-matching.ts.
+FEMININO = re.compile(
+    r"\((f|w)\)|\b(women|womens|feminino|feminina|fem|ladies|kadin|kadın)\b|\s(f|w)$",
+    re.IGNORECASE,
+)
+
+
+def marca_feminino(time_: dict) -> dict:
+    """Time feminino com nome igual ao masculino ("FC Barcelona") ganha " (F)":
+    e' o que o casamento usa pra nao trocar o jogo delas pelo deles."""
+    nome = time_.get("name")
+    if time_.get("gender") != "F" or not nome or FEMININO.search(nome):
+        return time_
+    return {**time_, "name": f"{nome} (F)"}
+
+
 def linha(ev: dict, liga_nome: str) -> tuple:
     """Uma linha de sport_events. shortName/nameCode sao os apelidos que o
     proprio SofaScore mantem ("Man City", "MCI") — o matcher pontua contra os
     tres, e e' o que dispensa tabela de alias pra maioria dos nomes."""
     torneio = ev.get("tournament") or {}
-    home = ev.get("homeTeam") or {}
-    away = ev.get("awayTeam") or {}
+    home = marca_feminino(ev.get("homeTeam") or {})
+    away = marca_feminino(ev.get("awayTeam") or {})
     return (
         PROVIDER,
         str(ev["id"]),
@@ -211,6 +239,39 @@ async def coleta(
         # numero parcial e' que nao vai pra tela.
         linhas.update(achadas)
     return list(linhas.values()), estado
+
+
+async def coleta_agenda(client: Client, dias: list[str]) -> list[tuple]:
+    """Todos os jogos de AGENDA_ESPORTES nos dias dados. /sport/X/scheduled-events
+    da 404 desde 2026-12; o caminho que funciona e' lista de paises do dia e,
+    por pais, os jogos. Pais que falha nao derruba os outros."""
+    linhas: dict[str, tuple] = {}
+    for esporte in AGENDA_ESPORTES:
+        for dia in dias:
+            try:
+                data = await fetch(client, f"/sport/{esporte}/{dia}/-10800/categories")
+            except Falha as exc:
+                erros.append(f"agenda {esporte} {dia}: {exc}")
+                continue
+            finally:
+                await pausa()
+            for item in (data or {}).get("categories", []):
+                cat = item.get("category") or {}
+                try:
+                    evs = await fetch(client, f"/category/{cat['id']}/scheduled-events/{dia}")
+                except Falha as exc:
+                    erros.append(f"agenda {esporte} {cat.get('name')} {dia}: {exc}")
+                    continue
+                finally:
+                    await pausa()
+                for ev in (evs or {}).get("events", []):
+                    linhas[str(ev["id"])] = linha(ev, cat.get("name") or esporte)
+    return list(linhas.values())
+
+
+def dias_agenda(agora: datetime | None = None) -> list[str]:
+    hoje = (agora or datetime.now(timezone.utc)).astimezone(BRT).date()
+    return [(hoje + timedelta(days=i)).isoformat() for i in AGENDA_DIAS_A_FRENTE]
 
 
 UPSERT = """
@@ -303,7 +364,24 @@ def grava(linhas: list[tuple], estado: dict[int, Estado]) -> None:
         conn.commit()
 
 
+async def main_agenda() -> None:
+    inicio = time.time()
+    linhas = await coleta_agenda(novo_client(), dias_agenda())
+    log(f"agenda: {len(linhas)} eventos em {requests_feitos} requests")
+    # Estado vazio: a agenda nao e' competicao da tela /admin/scanner.
+    grava(linhas, {})
+    m, s = divmod(int(time.time() - inicio), 60)
+    log(f"fim em {m}m{s:02d}s, {len(erros)} erros")
+    for e in erros:
+        log(f"ERRO: {e}")
+    if not linhas:
+        sys.exit(1)
+
+
 async def main() -> None:
+    if os.environ.get("COLETA") == "agenda":
+        await main_agenda()
+        return
     inicio = time.time()
     ligas = ligas_ativas()
     if not ligas:

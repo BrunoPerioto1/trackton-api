@@ -75,6 +75,44 @@ class ColetaTests(unittest.TestCase):
         self.assertEqual(len(linhas), 1)
 
 
+class AgendaTests(unittest.TestCase):
+    def rodar(self, mapa):
+        collect.erros.clear()
+        with mock.patch.object(collect, 'fetch', respostas(mapa)), \
+                mock.patch.object(collect, 'pausa', sem_pausa), \
+                mock.patch.object(collect, 'AGENDA_ESPORTES', ('volleyball',)):
+            return asyncio.run(collect.coleta_agenda(None, ['2026-12-08']))
+
+    def test_junta_os_jogos_de_cada_pais_e_pula_o_que_falha(self):
+        linhas = self.rodar({
+            '/sport/volleyball/2026-12-08/-10800/categories': {'categories': [
+                {'category': {'id': 1, 'name': 'Italy'}},
+                {'category': {'id': 2, 'name': 'Belgium'}},
+                {'category': {'id': 3, 'name': 'Israel'}},
+            ]},
+            '/category/1/scheduled-events/2026-12-08': {'events': [evento(10), evento(11)]},
+            '/category/2/scheduled-events/2026-12-08': collect.Falha('blocked', 'esgotou'),
+            '/category/3/scheduled-events/2026-12-08': {'events': [evento(10)]},
+        })
+        self.assertEqual(sorted(l[1] for l in linhas), ['10', '11'])
+        self.assertEqual(len(collect.erros), 1)
+
+    def test_busca_o_dia_seguinte_em_brt(self):
+        from datetime import datetime, timezone
+        # 01:00 UTC de 09/12 ainda e' 08/12 em BRT: o dia seguinte e' 09/12
+        agora = datetime(2026, 12, 9, 1, 0, tzinfo=timezone.utc)
+        self.assertEqual(collect.dias_agenda(agora), ['2026-12-09'])
+
+
+class FemininoTests(unittest.TestCase):
+    def test_marca_so_quem_e_feminino_sem_marca_no_nome(self):
+        m = collect.marca_feminino
+        self.assertEqual(m({'name': 'FC Barcelona', 'gender': 'F'})['name'], 'FC Barcelona (F)')
+        self.assertEqual(m({'name': 'FC Badalona Women', 'gender': 'F'})['name'], 'FC Badalona Women')
+        self.assertEqual(m({'name': 'Valencia F', 'gender': 'F'})['name'], 'Valencia F')
+        self.assertEqual(m({'name': 'FC Barcelona', 'gender': 'M'})['name'], 'FC Barcelona')
+
+
 class MainTests(unittest.TestCase):
     def test_no_active_competition_exits_zero(self):
         with mock.patch.object(collect, 'ligas_ativas', return_value={}), \
