@@ -7,6 +7,7 @@ export const validScore = (s: FinalScore | null | undefined): s is FinalScore =>
 const result = (s: FinalScore) => s.home === s.away ? 'DRAW' : s.home > s.away ? 'HOME' : 'AWAY';
 export function scoreFor(scope: Scope, ctx: EvaluationContext): FinalScore | null {
   if (scope === 'REGULATION') return ctx.scoreScope === 'REGULATION' && validScore(ctx.score) ? ctx.score : null;
+  if (scope === 'FULL_GAME') return null; // só basquete, que tem avaliador próprio
   const score = ctx.periods?.[scope];
   if (!validScore(score)) return null;
   if (validScore(ctx.score) && ctx.scoreScope === 'REGULATION') {
@@ -30,7 +31,7 @@ export function asiatico(line: number, avalia: (linha: number) => 'WON' | 'LOST'
   return 'VOID'; // LOST+WON nao acontece com linhas a 0.5 de distancia
 }
 const MEIA_PT: Record<string, string> = { HALF_WON: ', meio ganho (linha asiática)', HALF_LOST: ', meio perdido (linha asiática)', VOID: '', WON: '', LOST: '' };
-function compare(value: number, c: Condition, text: string): Evaluation {
+export function compare(value: number, c: Condition, text: string): Evaluation {
   if (c.operator !== 'AT_LEAST' && isQuarter(c.line)) {
     const outcome = asiatico(c.line!, (l) => (value === l ? 'VOID' : (c.operator === 'UNDER' ? value < l : value > l) ? 'WON' : 'LOST'));
     return { outcome, text: `${text}${MEIA_PT[outcome]}` };
@@ -39,7 +40,7 @@ function compare(value: number, c: Condition, text: string): Evaluation {
   return decided(c.operator === 'UNDER' ? value < c.line! : c.operator === 'AT_LEAST' ? value >= c.line! : value > c.line!, text);
 }
 // Handicap (gols ou escanteios): diferenca do lado escolhido mais a linha.
-function handicap(diffSemLinha: number, line: number, text: string): Evaluation {
+export function handicap(diffSemLinha: number, line: number, text: string): Evaluation {
   const outcome = asiatico(line, (l) => { const d = diffSemLinha + l; return d === 0 ? 'VOID' : d > 0 ? 'WON' : 'LOST'; });
   return { outcome, text: outcome === 'VOID' ? `handicap empatado: ${text}` : `handicap ${line}: ${text}${MEIA_PT[outcome]}` };
 }
@@ -145,4 +146,4 @@ const METRICA_PT: Record<string,string> = {
   corners:'escanteios', shots:'chutes', shotsOnTarget:'chutes a gol', fouls:'faltas', offsides:'impedimentos',
   saves:'defesas', cards:'pts de cartão (vermelho vale 2)', cardPoints:'cartões (vermelho vale 2)', yellowCards:'cartões amarelos', goals:'gols', assists:'assistências', foulsSuffered:'faltas sofridas', tackles:'desarmes', goalsAssists:'gols + assistências',
 };
-const ESCOPO_PT: Record<Scope,string> = { REGULATION:'', FIRST_HALF:' no 1º tempo', SECOND_HALF:' no 2º tempo' };
+export const ESCOPO_PT: Record<Scope,string> = { REGULATION:'', FIRST_HALF:' no 1º tempo', SECOND_HALF:' no 2º tempo', FULL_GAME:'' };

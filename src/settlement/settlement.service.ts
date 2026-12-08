@@ -5,6 +5,7 @@ import { UserId } from '../db_types/Users';
 import { BetId } from '../db_types/Bet';
 import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { settleBet } from './settle';
+import { isBasketball } from './basketball';
 import { decodeFacts } from './event-facts';
 import { normalize } from './market-parser';
 import { splitConfronto } from '../bet/event-matching';
@@ -27,8 +28,17 @@ function contexto(
         ? 'football'
         : (sport == null || football(sport)) && (eventSport == null || football(eventSport))
           ? 'football'
-          : null,
-    scoreScope: scoreScope == null || scoreScope === 'REGULATION' ? 'REGULATION' : 'UNKNOWN',
+          : // Basquete só com o jogo vinculado: sem evento do provider não há placar
+            // do jogo inteiro. "Vários" da aposta cede ao esporte da perna.
+            eventSport != null && isBasketball(eventSport) && (sport == null || isBasketball(sport) || normalize(sport) === 'varios')
+            ? 'basketball'
+            : null,
+    scoreScope:
+      scoreScope == null || scoreScope === 'REGULATION'
+        ? 'REGULATION'
+        : scoreScope === 'FULL_GAME'
+          ? 'FULL_GAME'
+          : 'UNKNOWN',
     // Regra da casa informada pelo usuário em 2026-09-15: vermelho vale 2
     // amarelos. O coletor já grava cardPoints nessa regra.
     cardCounting: 'RED_COUNTS_TWO',

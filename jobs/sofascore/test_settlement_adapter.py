@@ -2,6 +2,7 @@ import asyncio
 import itertools
 import unittest
 from settlement_adapter import (
+    normalize_basketball_lineups,
     FactsConfig,
     contar_gols_contra,
     normalize_card_points,
@@ -471,3 +472,77 @@ class CardPointsTests(unittest.TestCase):
         facts = asyncio.run(SofascoreFactsCollector(completo).collect('1'))
         self.assertIn({'scope': 'REGULATION', 'metric': 'cardPoints', 'home': 0, 'away': 2}, facts['teamStats'])
         self.assertNotIn('teamStats', asyncio.run(SofascoreFactsCollector(incompleto).collect('1')))
+
+
+def quartos(q, ot=None):
+    placar = {f'period{i + 1}': v for i, v in enumerate(q)}
+    placar['normaltime'] = sum(q)
+    placar['current'] = sum(q) + (ot or 0)
+    if ot is not None:
+        placar['overtime'] = ot
+    return placar
+
+
+def cestinha(nome, ident, segundos=1500, **estatisticas):
+    return {'player': {'name': nome, 'id': ident},
+            'statistics': {'secondsPlayed': segundos, **estatisticas}}
+
+
+class BasketballTests(unittest.TestCase):
+    # Formato conferido em 2026-12-07 contra Knicks x Wizards e Raptors x Knicks (OT).
+    def test_placar_do_jogo_inteiro_com_prorrogacao(self):
+        r = normalize_event(event(quartos([17, 26, 31, 21], 13), quartos([23, 24, 20, 28], 17), 'Basketball'))
+        self.assertEqual((r['home'], r['away'], r['score_scope']), (108, 112, 'FULL_GAME'))
+        self.assertEqual(r['facts']['regulation'], {'home': 95, 'away': 95})
+        self.assertTrue(r['facts']['overtime'])
+        self.assertEqual(r['facts']['periods']['FIRST_HALF'], {'home': 43, 'away': 47})
+
+    def test_sem_prorrogacao_e_ncaa_em_dois_tempos(self):
+        r = normalize_event(event(quartos([25, 31, 27, 29]), quartos([29, 26, 32, 28]), 'Basketball'))
+        self.assertEqual((r['home'], r['away']), (112, 115))
+        self.assertFalse(r['facts']['overtime'])
+        ncaa = normalize_event(event(quartos([35, 40]), quartos([30, 33]), 'Basketball'))
+        self.assertEqual(ncaa['facts']['periods']['SECOND_HALF'], {'home': 40, 'away': 33})
+
+    def test_placar_que_nao_fecha_fica_sem_placar(self):
+        torto = quartos([25, 31, 27, 29]); torto['current'] = 120  # sem overtime e current != normaltime
+        r = normalize_event(event(torto, quartos([29, 26, 32, 28]), 'Basketball'))
+        self.assertEqual((r['home'], r['score_scope']), (None, 'UNKNOWN'))
+        sem_q4 = quartos([25, 31, 27, 29]); del sem_q4['period4']
+        r = normalize_event(event(sem_q4, quartos([29, 26, 32, 28]), 'Basketball'))
+        self.assertEqual(r['home'], 112)
+        self.assertNotIn('periods', r['facts'])  # tempos que nao fecham nao entram
+
+    def test_escalacao_reconcilia_pontos_e_ignora_quem_nao_jogou(self):
+        payload = {'confirmed': True,
+                   'home': {'players': [cestinha('A', 1, points=10, rebounds=5, assists=2, threePointsMade=1),
+                                        cestinha('Banco', 2, segundos=0)]},
+                   'away': {'players': [cestinha('B', 3, points=8, rebounds=1, assists=0, threePointsMade=0)]}}
+        r = normalize_basketball_lineups(payload, 18)
+        self.assertTrue(r['complete'])
+        self.assertEqual({(i['name'], i['played']) for i in r['items'] if i['name'] == 'Banco'}, {('Banco', False)})
+        self.assertNotIn('steals', {i['metric'] for i in r['items']})  # chave que ninguem trouxe
+        self.assertFalse(normalize_basketball_lineups(payload, 19)['complete'])
+        self.assertFalse(normalize_basketball_lineups({**payload, 'confirmed': False}, 18)['complete'])
+
+    def test_coletor_de_basquete_faz_um_get(self):
+        chamadas = []
+
+        async def fetch(path):
+            chamadas.append(path)
+            return {'confirmed': True, 'home': {'players': [cestinha('A', 1, points=3)]}, 'away': {'players': []}}
+
+        facts = asyncio.run(SofascoreFactsCollector(fetch).collect_basketball('9', 3))
+        self.assertEqual(chamadas, ['/event/9/lineups'])
+        self.assertTrue(facts['playerStats']['complete'])
+        self.assertEqual(asyncio.run(SofascoreFactsCollector(fetch).collect_basketball(
+            '9', 3, FactsConfig(lineups=False))), {})
+
+    def test_ausente_da_lista_de_desfalques_sai_como_nao_jogou(self):
+        payload = {'confirmed': True,
+                   'home': {'players': [cestinha('A', 1, points=4)],
+                            'missingPlayers': [{'player': {'name': 'OG Anunoby', 'id': 9}, 'type': 'doubtful'}]},
+                   'away': {'players': []}}
+        r = normalize_basketball_lineups(payload, 4)
+        self.assertIn({'scope': 'FULL_GAME', 'name': 'OG Anunoby', 'participantId': '9', 'played': False,
+                       'metric': 'played', 'value': 0}, r['items'])

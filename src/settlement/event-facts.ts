@@ -1,7 +1,7 @@
 import { Facts, Incident, PlayerStat, Stat } from './settlement.types';
 import { validCount, validScore } from './market-evaluators';
 const object = (x: unknown): x is Record<string, unknown> => !!x && typeof x==='object' && !Array.isArray(x);
-const scope = (x: unknown) => ['REGULATION','FIRST_HALF','SECOND_HALF'].includes(x as string);
+const scope = (x: unknown) => ['REGULATION','FIRST_HALF','SECOND_HALF','FULL_GAME'].includes(x as string);
 // Fronteira do JSONB. Um payload inválido não vira zero e não derruba o lote.
 export function decodeFacts(raw: unknown): Facts {
   if (!object(raw)) return {};
@@ -17,5 +17,7 @@ export function decodeFacts(raw: unknown): Facts {
   if (object(raw.incidents) && raw.incidents.complete===true && Array.isArray(raw.incidents.items) && raw.incidents.items.every(i=>object(i) && scope(i.scope) && ['GOAL','PENALTY_AWARDED','RED_CARD'].includes(i.type as string) && ['HOME','AWAY'].includes(i.side as string) && validCount(i.sequence))) facts.incidents={complete:true,items:raw.incidents.items as Incident[]};
   if (object(raw.playerStats) && raw.playerStats.complete===true && Array.isArray(raw.playerStats.items) && raw.playerStats.items.every(p=>object(p) && scope(p.scope) && typeof p.name==='string' && typeof p.participantId==='string' && typeof p.played==='boolean' && typeof p.metric==='string' && validCount(p.value))) facts.playerStats={complete:true,items:raw.playerStats.items as PlayerStat[]};
   if (raw.qualified==='HOME' || raw.qualified==='AWAY') facts.qualified=raw.qualified;
+  if (object(raw.regulation) && validScore(raw.regulation as unknown as {home:number;away:number})) facts.regulation={home:raw.regulation.home as number,away:raw.regulation.away as number};
+  if (typeof raw.overtime==='boolean') facts.overtime=raw.overtime;
   return facts;
 }

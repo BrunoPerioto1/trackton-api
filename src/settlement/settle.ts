@@ -1,6 +1,7 @@
 import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { parseMarket } from './market-conditions';
 import { MARKET_REGISTRY } from './market-registry';
+import { isBasketball, settleBasketball } from './basketball';
 import { normalize } from './market-parser';
 import { Condition, FinalScore, Reason, SettlementContext, Teams } from './settlement.types';
 export type { FinalScore } from './settlement.types';
@@ -14,7 +15,8 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // v6: formatos das casas (ordem invertida, "do jogo", prefixo do confronto, placar com os times).
 // v7: linha asiatica de quarto (meio ganho/perdido), handicap e 1X2 de escanteios,
 // gols de jogador, resultado e ambas marcam.
-export const ENGINE_VERSION = '2026-12-08-mercados-v7';
+// v8: basquete (vencedor, total, handicap, total do time e props de jogador).
+export const ENGINE_VERSION = '2026-12-08-basquete-v8';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é
@@ -30,6 +32,11 @@ function pernasAntesDoCorte(market: string, teams: Teams): Condition[] {
 export function settleBet(market: string, teams: Teams, score: FinalScore | null, eventStatus: string | null,
   context: SettlementContext = { sport:'football',scoreScope:'REGULATION' }): Settlement {
   const undecided=(reason: Reason, explanation: string): Settlement=>({resultId:null,reason,explanation});
+  if (isBasketball(context.sport)) {
+    if (eventStatus==null) return undecided('SEM_PLACAR','estado do evento não coletado');
+    if (eventStatus!=='finished') return undecided('JOGO_NAO_FINALIZADO',`status "${eventStatus}"`);
+    return settleBasketball(market,teams,{...context,score,teams});
+  }
   if (!['football','futebol','soccer'].includes(normalize(context.sport??''))) return undecided('ESPORTE_FORA_ESCOPO','esporte sem avaliador específico ou não identificado');
   if (eventStatus==null) return undecided('SEM_PLACAR','estado do evento não coletado');
   if (eventStatus!=='finished') return undecided('JOGO_NAO_FINALIZADO',`status "${eventStatus}"`);

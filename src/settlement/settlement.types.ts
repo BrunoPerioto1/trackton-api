@@ -1,5 +1,6 @@
 export type Capability = 'SCORE_FULL_TIME' | 'SCORE_PERIODS' | 'TEAM_STATS' | 'INCIDENTS' | 'PLAYER_STATS' | 'QUALIFICATION' | 'SPORT_SPECIFIC_STATS';
-export type Scope = 'REGULATION' | 'FIRST_HALF' | 'SECOND_HALF';
+// FULL_GAME: jogo inteiro com prorrogação (basquete). REGULATION é o tempo normal.
+export type Scope = 'REGULATION' | 'FIRST_HALF' | 'SECOND_HALF' | 'FULL_GAME';
 export type Side = 'HOME' | 'AWAY';
 export type Pick = Side | 'DRAW' | 'NONE';
 export interface Teams { home: string; away: string }
@@ -33,10 +34,14 @@ export interface Facts {
   // Quem avançou no mata-mata (agregado, prorrogação e pênaltis incluídos).
   // Ausente em jogo de ida e fase de liga. Ver qualified_side no coletor.
   qualified?: Side;
+  // Basquete: placar regulamentar (sem prorrogação) e se houve prorrogação.
+  // O placar principal (score) é o do jogo inteiro, com scoreScope FULL_GAME.
+  regulation?: FinalScore;
+  overtime?: boolean;
 }
 export interface SettlementContext extends Facts {
   sport: string | null;
-  scoreScope: 'REGULATION' | 'EXTRA_TIME' | 'UNKNOWN';
+  scoreScope: 'REGULATION' | 'FULL_GAME' | 'EXTRA_TIME' | 'UNKNOWN';
   // Regra da casa resolvida externamente; nunca inferida do placar/provedor.
   // RED_COUNTS_TWO: amarelo 1, vermelho 2 — regra da casa informada pelo usuário.
   cardCounting?: 'RED_COUNTS_TWO';

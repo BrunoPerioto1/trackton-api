@@ -373,6 +373,12 @@ async def main() -> None:
                 extras = await coletor.collect(external_id, result['home'] + result['away'],
                                                config_do_evento(config, evento))
                 result['facts'].update(extras)
+            elif result['score_scope'] == 'FULL_GAME':
+                # Basquete: placar do jogo inteiro (com prorrogacao), 1 GET de
+                # escalacao pros props de jogador.
+                extras = await coletor.collect_basketball(external_id, result['home'] + result['away'],
+                                                          config_do_evento(config, evento))
+                result['facts'].update(extras)
 
             linhas.append((PROVIDER, external_id, result['home'], result['away'],
                            result['status'], result['score_scope'], result['sport'],

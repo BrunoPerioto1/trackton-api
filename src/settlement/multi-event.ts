@@ -21,6 +21,7 @@ import { extractConfrontos, splitConfronto } from '../bet/event-matching';
 import { labels, normalize } from './market-parser';
 import { LIMITE_DO_CANAL, parseMarket } from './market-conditions';
 import { settleBet, Settlement } from './settle';
+import { isBasketball, parseBasketball } from './basketball';
 import { Condition, FinalScore, Reason, SettlementContext, Teams } from './settlement.types';
 
 /** Um jogo da múltipla com placar coletado, na posição de bet_events. */
@@ -195,6 +196,11 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
     return { jogo: nome, posicao, resultado: settleBet(texto, leg.teams, leg.score, leg.eventStatus, leg.context) };
   });
 
+  // Perna de basquete se liga pelo parser do basquete: props e "Pontos totais"
+  // não são lidos pelo do futebol.
+  function ler(texto: string, t: Teams, k: number) {
+    return isBasketball(jogos[k].leg?.context.sport) ? parseBasketball(texto, t) : parseMarket(texto, t);
+  }
   function ligar(texto: string, i: number, dica: string | null): number | null {
     if (dica) {
       const lados = splitConfronto(dica.replace(/\s+-\s+/, ' x '));
@@ -203,7 +209,7 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
         .filter((k) => k >= 0);
       return achados.length === 1 ? achados[0] : null;
     }
-    const leituras = jogos.map((j) => j.nomes.map((t) => parseMarket(texto, t)).find((r) => r.ok) ?? null);
+    const leituras = jogos.map((j, k) => j.nomes.map((t) => ler(texto, t, k)).find((r) => r.ok) ?? null);
     const comTime = leituras.map((r, k) => (r?.ok && r.conditions.some(citaTime) ? k : -1)).filter((k) => k >= 0);
     if (comTime.length === 1) return comTime[0];
     if (comTime.length > 1) return null;

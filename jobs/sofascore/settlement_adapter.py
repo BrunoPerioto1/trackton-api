@@ -51,11 +51,66 @@ def qualified_side(event: dict) -> str | None:
     return None
 
 
+def _basketball_score(h: dict, a: dict) -> dict | None:
+    """Placar de basquete conferido contra a soma dos períodos, ou None.
+
+    Conferido em 2026-12-07 contra jogos reais da NBA: `normaltime` é o tempo
+    regulamentar, `overtime` é a soma das prorrogações (ausente quando não
+    houve) e `current` = normaltime + overtime. A NBA vem em 4 quartos; o NCAA
+    joga 2 tempos de 20 minutos e traz só period1 e period2.
+
+    Diferente do futebol, o placar principal é o do jogo inteiro: vencedor,
+    total, handicap e props de jogador das casas contam a prorrogação. O
+    regulamentar vai em `regulation` pro "Resultado final" (1X2).
+    """
+    total = (count(h.get('current')), count(a.get('current')))
+    reg = (count(h.get('normaltime')), count(a.get('normaltime')))
+    if None in (*total, *reg):
+        return None
+    ot = (count(h.get('overtime')), count(a.get('overtime')))
+    if ot == (None, None):
+        ot = (0, 0)
+    if None in ot or reg[0] + ot[0] != total[0] or reg[1] + ot[1] != total[1]:
+        return None
+    periodos = [(count(h.get(f'period{i}')), count(a.get(f'period{i}'))) for i in range(1, 5)]
+    presentes = [p for p in periodos if p != (None, None)]
+    if len(presentes) == 4:
+        tempos = [(periodos[0][0] + periodos[1][0], periodos[0][1] + periodos[1][1]),
+                  (periodos[2][0] + periodos[3][0], periodos[2][1] + periodos[3][1])] \
+            if all(None not in p for p in periodos) else None
+    elif len(presentes) == 2 and None not in periodos[0] and None not in periodos[1]:
+        tempos = periodos[:2]
+    else:
+        tempos = None
+    facts: dict = {'regulation': {'home': reg[0], 'away': reg[1]}, 'overtime': ot != (0, 0)}
+    # Tempos só entram se fecharem com o regulamentar: período faltando ou
+    # corrigido depois deixaria o "1º tempo" com número errado.
+    if tempos and tempos[0][0] + tempos[1][0] == reg[0] and tempos[0][1] + tempos[1][1] == reg[1]:
+        facts['periods'] = {
+            'FIRST_HALF': {'home': tempos[0][0], 'away': tempos[0][1]},
+            'SECOND_HALF': {'home': tempos[1][0], 'away': tempos[1][1]},
+        }
+    return {'home': total[0], 'away': total[1], 'facts': facts}
+
+
 def normalize_event(event: dict) -> dict | None:
     status = str(block(event.get('status')).get('type', '')).lower()
     if status not in {'finished', 'canceled', 'postponed'}:
         return None
     sport = block(block(block(event.get('tournament')).get('category')).get('sport')).get('name')
+    if isinstance(sport, str) and sport.lower() == 'basketball':
+        placar = _basketball_score(block(event.get('homeScore')), block(event.get('awayScore'))) \
+            if status == 'finished' else None
+        return {
+            'home': placar['home'] if placar else None,
+            'away': placar['away'] if placar else None,
+            'status': status,
+            'score_scope': 'FULL_GAME' if placar else 'UNKNOWN',
+            'sport': sport,
+            'home_name': block(event.get('homeTeam')).get('name'),
+            'away_name': block(event.get('awayTeam')).get('name'),
+            'facts': placar['facts'] if placar else {},
+        }
     h, a = block(event.get('homeScore')), block(event.get('awayScore'))
     home, away = count(h.get('normaltime')), count(a.get('normaltime'))
     football = isinstance(sport, str) and sport.lower() in {'football', 'soccer', 'futebol'}
@@ -475,6 +530,79 @@ def normalize_lineups(payload: Any, gols_esperados: int | None = None) -> dict:
             'items': [i for i in items if i['metric'] in vistas] if completo else []}
 
 
+# Basquete: chaves do /lineups conferidas em 2026-12-07 (NBA). Os números do
+# jogador INCLUEM a prorrogação (soma dos pontos = `current`, visto em Raptors
+# x Knicks com OT), que é como as casas liquidam props. Escopo FULL_GAME.
+BASKETBALL_PLAYER_KEYS = {
+    'points': 'points',
+    'rebounds': 'rebounds',
+    'assists': 'assists',
+    'threePointsMade': 'threes',
+    'steals': 'steals',
+    'blocks': 'blocks',
+}
+
+
+def normalize_basketball_lineups(payload: Any, pontos_esperados: int | None = None) -> dict:
+    """-> {'complete': bool, 'items': [...]}, mesmas travas do normalize_lineups.
+
+    Escalação confirmada, métrica que não apareceu em ninguém não sai, e a soma
+    dos pontos dos jogadores tem que bater com o placar do jogo inteiro. Quem
+    não entrou (sem `secondsPlayed`) fica de fora: prop de jogador que não
+    jogou é anulada pela casa, não perdida.
+    """
+    dados = block(payload)
+    items: list[dict] = []
+    vistas: set[str] = set()
+    pontos = 0
+    # Quem não entrou em quadra: no banco sem minuto, ou em `missingPlayers`
+    # (lesionado/dúvida, visto em 2026-12-08: OG Anunoby). Sai com played=false
+    # pro motor anular a prop, que é como a casa liquida jogador que não jogou.
+    fora: list[tuple[str, str]] = []
+    for lado in ('home', 'away'):
+        for ausente in block(dados.get(lado)).get('missingPlayers') or []:
+            jogador = block(block(ausente).get('player'))
+            if isinstance(jogador.get('name'), str) and jogador.get('name').strip() and jogador.get('id') not in (None, ''):
+                fora.append((jogador['name'].strip(), str(jogador['id'])))
+    for lado in ('home', 'away'):
+        jogadores = block(dados.get(lado)).get('players')
+        if not isinstance(jogadores, list):
+            return {'complete': False, 'items': []}
+        for entrada in jogadores:
+            jogador = block(block(entrada).get('player'))
+            nome, identificador = jogador.get('name'), jogador.get('id')
+            if not isinstance(nome, str) or not nome.strip() or identificador in (None, ''):
+                return {'complete': False, 'items': []}
+            estatisticas = block(block(entrada).get('statistics'))
+            if not count(estatisticas.get('secondsPlayed')):
+                fora.append((nome.strip(), str(identificador)))
+                continue
+            valores: dict[str, int] = {}
+            for chave, metric in BASKETBALL_PLAYER_KEYS.items():
+                valor = count(estatisticas.get(chave))
+                if valor is not None:
+                    valores[metric] = valor
+                    vistas.add(metric)
+            pontos += valores.get('points', 0)
+            for metric in BASKETBALL_PLAYER_KEYS.values():
+                items.append({
+                    'scope': 'FULL_GAME', 'name': nome.strip(),
+                    'participantId': str(identificador), 'played': True,
+                    'metric': metric, 'value': valores.get(metric, 0),
+                })
+    completo = (dados.get('confirmed') is True and 'points' in vistas
+                and (pontos_esperados is None or pontos == pontos_esperados))
+    if not completo:
+        return {'complete': False, 'items': []}
+    jogaram = {i['participantId'] for i in items}
+    nao_jogaram = {pid: nome for nome, pid in fora if pid not in jogaram}
+    return {'complete': True,
+            'items': [i for i in items if i['metric'] in vistas] + [
+                {'scope': 'FULL_GAME', 'name': nome, 'participantId': pid, 'played': False,
+                 'metric': 'played', 'value': 0}
+                for pid, nome in nao_jogaram.items()]}
+
+
 @dataclass(frozen=True)
 class FactsConfig:
     """Quais dos 3 GETs extras fazer. Vem de scanner_tournaments (tela
@@ -498,6 +626,10 @@ class UnverifiedFactsCollector:
     """Coleta desligada (FATOS=0): nenhuma requisição e nenhuma estatística inventada."""
     async def collect(self, external_id: str, gols: int | None = None,
                       config: FactsConfig = TUDO) -> dict:
+        return {}
+
+    async def collect_basketball(self, external_id: str, pontos: int | None = None,
+                                 config: FactsConfig = TUDO) -> dict:
         return {}
 
 
@@ -577,3 +709,17 @@ class SofascoreFactsCollector:
         # nomes a cada jogo. O resumo único no fim do results.py basta.
         self.desconhecidas |= novas
         return facts
+
+    async def collect_basketball(self, external_id: str, pontos: int | None = None,
+                                 config: FactsConfig = TUDO) -> dict:
+        """Basquete: só o /lineups (1 GET). Os mercados de time saem do placar;
+        estatística de time e lances não têm mercado de basquete que os use."""
+        if not config.lineups:
+            return {}
+        jogadores = normalize_basketball_lineups(
+            await self._get(f'/event/{external_id}/lineups'), pontos)
+        if jogadores['complete']:
+            return {'playerStats': jogadores}
+        if self._log is not None and jogadores['items']:
+            self._log(f'{external_id}: escalação de basquete recusada na reconciliação')
+        return {}
