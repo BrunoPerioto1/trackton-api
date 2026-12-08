@@ -59,8 +59,8 @@ export function lineSelection(s: string): Pick<Condition, 'operator' | 'line'> |
 // Este nome local evita confundir a seleção do mercado com o utilitário TS Pick.
 type Pick<T, K extends keyof T> = { [P in K]: T[P] };
 export function scoped(text: string): { text: string; scope: Scope } | null {
-  const first = /\b(?:1o?\s*(?:tempo|t)\b|primeiro tempo|ht\b|half time|ao intervalo)/g;
-  const second = /\b(?:2o?\s*(?:tempo|t)\b|segundo tempo)/g;
+  const first = /\b(?:1[oaª]?\s*(?:tempo\b|t\b|parte\b)|primeiro tempo|primeira parte|ht\b|half time|ao intervalo)/g;
+  const second = /\b(?:2[oaª]?\s*(?:tempo\b|t\b|parte\b)|segundo tempo|segunda parte)/g;
   const f = first.test(text), s = second.test(text);
   if (f && s) return null;
   let semEscopo = text.replace(first, '').replace(second, '');
@@ -110,6 +110,12 @@ export function parseScoreMarket(text: string, teams: Teams): Condition | null {
     // Inteiros só no asiático explícito: handicap europeu possui três saídas.
     // Quarto (-0.25, +0.75) so' existe no asiatico, entao vale sem a palavra.
     return side && line !== null && Math.abs(line) <= 9 && line * 4 % 1 === 0 && (line % 1 !== 0 || label.includes('asiatico')) ? c('HANDICAP', { side, line }) : null;
+  }
+  // Europeu (3 vias): "Time +1 - Handicap de 3 vias (europeu)" ou
+  // "Empate (Time +1) - ...". Só linha inteira: é ela que permite o empate.
+  if (/^handicap (?:de )?(?:3|tres) vias(?: \(?europeu\)?)?$|^handicap europeu$/.test(label)) {
+    const e = europeu(sel, teams);
+    return e ? c('HANDICAP_EUROPEU', e) : null;
   }
   // "Sim - Flamengo não sofre gol", "Flamengo não sofre gols".
   for (const [frase, resposta] of [[label, sel], [sel, label]]) {
@@ -168,6 +174,13 @@ export const statMetrics: Record<string, string> = {
   'chutes': 'shots', 'finalizacoes': 'shots', 'chutes a gol': 'shotsOnTarget', 'chutes ao gol': 'shotsOnTarget', 'chutes no gol': 'shotsOnTarget',
   'faltas': 'fouls', 'impedimentos': 'offsides', 'defesas': 'saves',
 };
+export function europeu(sel: string, teams: Teams): { side: Side; line: number; pick: SelectionPick } | null {
+  const empate = /^empate \((.+)\)$/.exec(sel);
+  const m = /^(.+?)\s+\(?([+-]\d+)\)?$/.exec(empate ? empate[1] : sel);
+  const side = m && teamPick(m[1], teams);
+  if (!m || !side || Math.abs(+m[2]) > 9) return null;
+  return { side, line: +m[2], pick: empate ? 'DRAW' : side };
+}
 export const metricMarkets: Record<string, string> = { corners: 'TOTAL_ESCANTEIOS', cards: 'TOTAL_CARTOES', cardPoints: 'TOTAL_CARTOES', yellowCards: 'TOTAL_CARTOES', shots: 'TOTAL_CHUTES', shotsOnTarget: 'TOTAL_CHUTES_A_GOL', fouls: 'FALTAS', offsides: 'IMPEDIMENTOS', saves: 'DEFESAS' };
 export function parseTeamStat(text: string, teams: Teams): Condition | null {
   const sc = scoped(text); if (!sc) return null;
@@ -178,7 +191,20 @@ export function parseTeamStat(text: string, teams: Teams): Condition | null {
   }
   // "SK Brann -1,5 - Handicap de escanteios": diferenca de escanteios com linha.
   // Meia ou quarto: com linha inteira o europeu tem tres saidas.
-  if (/^(?:handicap (?:asiatico )?(?:de )?escanteios|escanteios handicap)$/.test(label)) {
+  // "PSG +1 - Handicap de 3 vias (europeu) de cartões".
+  const eur = /^handicap (?:de )?(?:3|tres) vias(?: \(?europeu\)?)? de (escanteios|cantos|cartoes)$/.exec(label);
+  if (eur) {
+    const e = europeu(selection, teams), cantos = eur[1] !== 'cartoes';
+    return e ? { normalizedMarket: cantos ? 'HANDICAP_EUROPEU_ESCANTEIOS' : 'HANDICAP_EUROPEU_CARTOES', scope: sc.scope, metric: cantos ? 'corners' : 'cardPoints', ...e } : null;
+  }
+  // "Remo +0,5 - Handicap de cartões": asiático, só meia ou quarto.
+  if (/^handicap (?:asiatico )?(?:de )?cartoes$/.test(label)) {
+    const m = /^(.+?)\s+\(?([+-]?\d+(?:[.,]\d+)?)\)?$/.exec(selection);
+    const side = m && teamPick(m[1], teams), line = m ? Number(m[2].replace(',', '.')) : NaN;
+    return side && Number.isFinite(line) && Math.abs(line) <= 10 && line * 4 % 1 === 0 && line % 1 !== 0
+      ? { normalizedMarket: 'HANDICAP_CARTOES', scope: sc.scope, metric: 'cardPoints', side, line } : null;
+  }
+  if (/^(?:handicap (?:asiatico )?(?:de )?(?:escanteios|cantos)|(?:escanteios|cantos) handicap)$/.test(label)) {
     const m = /^(.+?)\s+\(?([+-]?\d+(?:[.,]\d+)?)\)?$/.exec(selection);
     const side = m && teamPick(m[1], teams), line = m ? Number(m[2].replace(',', '.')) : NaN;
     return side && Number.isFinite(line) && Math.abs(line) <= 20 && line * 4 % 1 === 0 && line % 1 !== 0

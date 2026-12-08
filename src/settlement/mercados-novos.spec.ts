@@ -84,3 +84,38 @@ describe('multipla com o rotulo so na ultima selecao', () => {
     expect(settleMultiEvent(game, 'Sim / Sim - Ambas marcam', [leg(0, 'Chelsea', 'Liverpool', 1, 0), leg(1, 'AZ Alkmaar', 'PSV', 2, 1)]).resultId).toBe(LOST);
   });
 });
+
+describe('handicap europeu e de cartões', () => {
+  it.each([
+    // Ajax +1: o empate ajustado é a terceira saída.
+    ['Empate (Ajax +1) - Handicap de 3 vias (europeu)', 0, 1, WON],
+    ['Empate (Ajax +1) - Handicap de 3 vias (europeu)', 1, 1, LOST],
+    ['Ajax (+1) - Handicap de 3 vias (europeu)', 1, 1, WON],
+    ['Ajax (+1) - Handicap de 3 vias (europeu)', 0, 1, LOST],
+    ['Twente (-1) - Handicap de 3 vias (europeu)', 0, 2, WON],
+    ['Twente (-1) - Handicap de 3 vias (europeu)', 0, 1, LOST],
+    ['Ajax -1 - Handicap europeu', 2, 1, LOST],
+  ])('%s em %ix%i', (market, home, away, result) => {
+    expect(liquida(market, home, away)).toBe(result);
+  });
+
+  const cartoes = (home: number, away: number) => ({ cardCounting: 'RED_COUNTS_TWO' as const, teamStats: [{ scope: 'REGULATION' as const, metric: 'cardPoints', home, away }] });
+  it.each([
+    // Cartões: ganha quem leva mais cartões depois da linha.
+    ['Twente (+1) - Handicap de 3 vias (europeu) de cartões', 2, 3, WON],
+    ['Twente (+1) - Handicap de 3 vias (europeu) de cartões', 3, 2, LOST],
+    ['Ajax (+0,5) - Handicap de cartões', 3, 3, WON],
+    ['Ajax (+0,5) - Handicap de cartões', 2, 3, LOST],
+  ])('%s com %i x %i cartões', (market, home, away, result) => {
+    expect(liquida(market, 0, 0, cartoes(home, away))).toBe(result);
+  });
+
+  it('linha inteira sem "europeu" continua fora', () => {
+    expect(liquida('Ajax -1 - Handicap', 2, 1)).toBeNull();
+  });
+
+  it('escanteios na 1ª parte', () => {
+    const ctx = { teamStats: [{ scope: 'FIRST_HALF' as const, metric: 'corners', home: 4, away: 1 }] };
+    expect(liquida('Ajax -1.5 - Handicap de cantos 1ª parte', 0, 0, ctx)).toBe(WON);
+  });
+});

@@ -44,6 +44,12 @@ export function handicap(diffSemLinha: number, line: number, text: string): Eval
   const outcome = asiatico(line, (l) => { const d = diffSemLinha + l; return d === 0 ? 'VOID' : d > 0 ? 'WON' : 'LOST'; });
   return { outcome, text: outcome === 'VOID' ? `handicap empatado: ${text}` : `handicap ${line}: ${text}${MEIA_PT[outcome]}` };
 }
+// Europeu: a linha inteira entra no placar e o empate ajustado é a 3ª saída.
+export function europeuEval(c: Condition, s: FinalScore, text: string): Evaluation {
+  const diff = (c.side === 'HOME' ? s.home - s.away : s.away - s.home) + c.line!;
+  const ajustado = diff === 0 ? 'DRAW' : diff > 0 ? c.side! : c.side === 'HOME' ? 'AWAY' : 'HOME';
+  return decided(ajustado === c.pick, `handicap europeu ${c.line! > 0 ? '+' : ''}${c.line}: ${text}`);
+}
 export function evaluateScore(c: Condition, ctx: EvaluationContext): Evaluation {
   const s = scoreFor(c.scope, ctx);
   if (!s) return unknown(`placar indisponível${ESCOPO_PT[c.scope]}`);
@@ -58,6 +64,7 @@ export function evaluateScore(c: Condition, ctx: EvaluationContext): Evaluation 
     case 'RESULTADO_FINAL': case 'RESULTADO_1T': return decided(result(s)===c.pick,text);
     case 'RESULTADO_CORRETO': return decided(s.home===c.home && s.away===c.away,text);
     case 'DUPLA_CHANCE': return decided(c.picks!.includes(result(s)),text);
+    case 'HANDICAP_EUROPEU': return europeuEval(c, s, text);
     case 'HANDICAP': return handicap(c.side === 'HOME' ? s.home-s.away : s.away-s.home, c.line!, text);
     case 'CLEAN_SHEET': case 'VENCER_SEM_SOFRER': {
       const clean = (c.side === 'HOME' ? s.away : s.home)===0;
@@ -93,6 +100,9 @@ export function evaluateTeamStat(c: Condition, ctx: EvaluationContext): Evaluati
   const s=rows[0];
   // Empate na estatística perde pra quem apostou num time: "maior número de"
   // tem a opção empate própria.
+  const placarStat = `${METRICA_PT[c.metric!] ?? c.metric}${ESCOPO_PT[c.scope]}: ${ctx.teams.home} ${s.home} x ${s.away} ${ctx.teams.away}`;
+  if (c.normalizedMarket.startsWith('HANDICAP_EUROPEU_')) return europeuEval(c, s, placarStat);
+  if (c.normalizedMarket==='HANDICAP_CARTOES') return handicap(c.side==='HOME' ? s.home-s.away : s.away-s.home, c.line!, placarStat);
   if (c.normalizedMarket==='HANDICAP_ESCANTEIOS') return handicap(c.side==='HOME' ? s.home-s.away : s.away-s.home, c.line!, `escanteios${ESCOPO_PT[c.scope]}: ${ctx.teams.home} ${s.home} x ${s.away} ${ctx.teams.away}`);
   if (c.normalizedMarket.startsWith('EQUIPE_MAIS_')) return decided(result(s)===c.pick,`${METRICA_PT[c.metric!] ?? c.metric}${ESCOPO_PT[c.scope]}: ${ctx.teams.home} ${s.home} x ${s.away} ${ctx.teams.away}`);
   const value=c.side==='HOME' ? s.home : c.side==='AWAY' ? s.away : s.home+s.away;
