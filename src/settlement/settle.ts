@@ -11,7 +11,8 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // v4: facts chegavam com as chaves de `periods` renomeadas pelo CamelCasePlugin;
 // toda sugestão calculada antes disso pode ter "indisponível" falso.
 // v5: múltipla de vários jogos liquidada por perna, e rótulos novos do canal.
-export const ENGINE_VERSION = '2026-09-15-capabilities-v5';
+// v6: formatos das casas (ordem invertida, "do jogo", prefixo do confronto, placar com os times).
+export const ENGINE_VERSION = '2026-12-08-formatos-v6';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é

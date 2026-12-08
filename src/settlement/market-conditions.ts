@@ -230,9 +230,62 @@ function jogador(original: string): string {
   if (chutes && !SUJEITO_COLETIVO.test(chutes[1])) return `${chutes[1]} ${chutes[2]} - ${chutes[4] === 'finalizacoes' ? 'chutes' : chutes[4]}`;
   return semRotulo;
 }
+// Formatos das casas que nao seguem "selecao - rotulo". Levantados das tips de
+// 2026-11-08 a 2026-12-07: 244 de 588 mercados de futebol recusados eram
+// mercado conhecido escrito em outra ordem. Como abreviacoes(), so' reescreve
+// texto; quem decide e' o resto do parser. Roda perna a perna (" / ").
+const ESCOPO_TEMPO = '(?:[12]o tempo|primeiro tempo|segundo tempo)';
+const METRICA_TOTAL = '(?:gols|escanteios|cartoes|chutes a gol|chutes|faltas)';
+const LINHA = '(?:mais|menos) de \\d+(?:[.,]\\d+)?';
+function formatoDaPerna(perna: string, teams: Teams): string {
+  let p = perna.trim()
+    // Promocao da casa, nao muda o mercado: "Total de Faltas - Mais de 21,5 - Turbinada".
+    .replace(/\s+-\s+(?:turbinada|super odds?|odd aumentada|aumentada|boost)$/, '')
+    // Prefixo do confronto na perna da criar-aposta: "Bournemouth x Brighton: Total - mais de 2,5".
+    .replace(/^[^:/]+?\s(?:x|vs\.?|v)\s[^:/]+?:\s+/, '')
+    // "Total de gols do jogo" e' o total; "do time" vem com o time na selecao.
+    .replace(new RegExp(`\\b(total de ${METRICA_TOTAL}) do (?:jogo|time|equipe)\\b`, 'g'), '$1')
+    // Linha entre parenteses: "Arminia Bielefeld (-0,5) - Handicap de gols".
+    .replace(/\s\(([+-]?\d+(?:[.,]\d+)?)\)(?=\s+-\s)/, ' $1')
+    .replace(/\bhandicap de gols\b/, 'handicap');
+  // "Total (mais/menos) Chutes a Gol Frosinone - Mais de 3,5": o time no meio do rotulo.
+  const totalDoTime = new RegExp(`^total (?:\\(mais/menos\\) )?(chutes a gol|chutes|escanteios|cartoes|faltas) (.+?) - ((?:mais|menos) de \\d+(?:[.,]\\d+)?)$`).exec(p);
+  if (totalDoTime) p = `${totalDoTime[2]} ${totalDoTime[3]} - total de ${totalDoTime[1]}`;
+  // Escopo no comeco ou no fim, como parte separada: "1o tempo - total - Menos de 1,25",
+  // "Menos de 4,5 - Total de escanteios - 1o tempo". Vira parte do rotulo.
+  const escopoIni = new RegExp(`^(${ESCOPO_TEMPO}) - (.+)$`).exec(p);
+  if (escopoIni && escopoIni[2].includes(' - ')) {
+    const [rot, ...sel] = escopoIni[2].split(' - ');
+    p = `${rot} ${escopoIni[1]} - ${sel.join(' - ')}`;
+  }
+  p = p.replace(new RegExp(`^(.+ - .+) - (${ESCOPO_TEMPO})$`), '$1 $2');
+  // Total do time: "Vannes OC total - Mais de 1,5".
+  p = p.replace(new RegExp(`^(.+?) total - (${LINHA})$`), '$1 $2 - total de gols');
+  // Placar com os times em volta: "Norwich 1 x 1 Wrexham - Placar correto". O
+  // placar vira mandante:visitante pela ordem do confronto, nao do texto.
+  const placar = /^(.+?) (\d{1,2}) ?[x:-] ?(\d{1,2}) (.+?) - (?:placar correto|placar exato|resultado correto)$/.exec(p);
+  if (placar) {
+    const a = teamPick(placar[1], teams), b = teamPick(placar[4], teams);
+    if (a === 'HOME' && b === 'AWAY') p = `${placar[2]}:${placar[3]} - resultado correto`;
+    else if (a === 'AWAY' && b === 'HOME') p = `${placar[3]}:${placar[2]} - resultado correto`;
+  }
+  p = p.replace(/ - placar correto$/, ' - resultado correto');
+  // Time, rotulo e linha em tres partes: "Fluminense - Total de Gols - Mais de 1,5".
+  const tres = p.split(/\s+-\s+/);
+  if (tres.length === 3 && isLabel(tres[1]) && new RegExp(`^${LINHA}$`).test(tres[2])) p = `${tres[0]} ${tres[2]} - ${tres[1]}`;
+  // Ordem invertida: "Total - Mais de 2,5", "Resultado Correto - 1:1",
+  // "Ambos Marcam - Nao", "Resultado Final - Como". So' troca quando a esquerda
+  // e' rotulo conhecido e a direita nao e'.
+  const partes = p.split(/\s+-\s+/);
+  if (partes.length === 2 && isLabel(partes[0]) && !isLabel(partes[1])) p = `${partes[1]} - ${partes[0]}`;
+  return p;
+}
+export function formatos(text: string, teams: Teams): string {
+  return text.split(/\s+\/\s+/).map(p => formatoDaPerna(p, teams)).join(' / ');
+}
 export function parseMarket(market: string, teams: Teams): ParseResult {
   if ([...(market ?? '')].length === LIMITE_DO_CANAL) return fail('MERCADO_TRUNCADO',`texto no limite de ${LIMITE_DO_CANAL} caracteres do canal; pode faltar perna`);
-  const text=abreviacoes(normalize(market??''));
+  const text=abreviacoes(formatos(normalize(market??''),teams));
   if (!text) return fail('MERCADO_NAO_RECONHECIDO','mercado vazio');
   // Conjugacao solta: o bilhete escreve "se classifica", "classificado",
   // "classificar". Listar so' o infinitivo deixava "classifica" escapar daqui e
