@@ -4,6 +4,8 @@ import { Condition, ParseResult, Reason, Teams } from './settlement.types';
 export type { Condition, Teams, ParseResult } from './settlement.types';
 export type ParseFailure = Reason;
 const fail = (reason: Reason, detail: string): ParseResult => ({ ok:false,reason,detail });
+const RESULTADO_E_AMBAS = /^(?:resultado(?: final)?|1x2|vencedor) e amb(?:as|os)(?: (?:as )?equipes| (?:os )?times)? marcam$/;
+const TOTAL_E_AMBAS = /^(?:total(?: de gols)?) e amb(?:as|os)(?: (?:as )?equipes| (?:os )?times)? marcam$/;
 function compound(text: string, teams: Teams): Condition[] | null {
   const { selection, label } = splitLabel(text.replace(/\s+\/\s+/g, ' - '));
   const scope = scoped(text)?.scope;
@@ -18,7 +20,14 @@ function compound(text: string, teams: Teams): Condition[] | null {
     const total = parseScoreMarket(`${m[2]} - total de gols`, teams);
     return pick && total?.normalizedMarket === 'TOTAL_GOLS' ? [{normalizedMarket:'RESULTADO_FINAL',scope:'REGULATION',pick}, total] : null;
   }
-  if (/^(total de gols e ambas as equipes marcam|total e ambas equipes marcam|total e ambas marcam|total de gols e ambas marcam)$/.test(label)) {
+  // "Empate e sim - Resultado e ambas marcam", "Boca Juniors e nao - ...".
+  // Selecao tambem como "Empate e ambas marcam" / "Manta FC e nao ambas marcam".
+  if (RESULTADO_E_AMBAS.test(label)) {
+    const m = /^(.+?) e (sim|nao|ambas marcam|nao ambas marcam)$/.exec(selection);
+    const pick = m && resultPick(m[1], teams);
+    return pick ? [{normalizedMarket:'RESULTADO_FINAL',scope:'REGULATION',pick},{normalizedMarket:'AMBAS_MARCAM',scope:'REGULATION',expected:!m[2].startsWith('nao')}] : null;
+  }
+  if (TOTAL_E_AMBAS.test(label)) {
     const m = /^(.+?) e (sim|nao)$/.exec(selection);
     const total = m && parseScoreMarket(`${m[1]} - total de gols`, teams);
     return total?.normalizedMarket==='TOTAL_GOLS' ? [total,{normalizedMarket:'AMBAS_MARCAM',scope:'REGULATION',expected:yesNo(m![2])!}] : null;
@@ -247,7 +256,12 @@ function formatoDaPerna(perna: string, teams: Teams): string {
     .replace(new RegExp(`\\b(total de ${METRICA_TOTAL}) do (?:jogo|time|equipe)\\b`, 'g'), '$1')
     // Linha entre parenteses: "Arminia Bielefeld (-0,5) - Handicap de gols".
     .replace(/\s\(([+-]?\d+(?:[.,]\d+)?)\)(?=\s+-\s)/, ' $1')
-    .replace(/\bhandicap de gols\b/, 'handicap');
+    .replace(/\bhandicap de gols\b/, 'handicap')
+    // "Twente - 1X2 de escanteios": mesmo mercado que "escanteios 1x2".
+    .replace(/\b1x2 de escanteios\b/, 'escanteios 1x2')
+    .replace(/\bgols mais\/menos\b/, 'total de gols')
+    // "Vigor Lamezia - Empate anula a aposta", "Villarreal - Empate devolve aposta".
+    .replace(/ - empate (?:anula|devolve)(?: a)? aposta$/, ' - empate anula');
   // "Total (mais/menos) Chutes a Gol Frosinone - Mais de 3,5": o time no meio do rotulo.
   const totalDoTime = new RegExp(`^total (?:\\(mais/menos\\) )?(chutes a gol|chutes|escanteios|cartoes|faltas) (.+?) - ((?:mais|menos) de \\d+(?:[.,]\\d+)?)$`).exec(p);
   if (totalDoTime) p = `${totalDoTime[2]} ${totalDoTime[3]} - total de ${totalDoTime[1]}`;
@@ -277,7 +291,8 @@ function formatoDaPerna(perna: string, teams: Teams): string {
   // "Ambos Marcam - Nao", "Resultado Final - Como". So' troca quando a esquerda
   // e' rotulo conhecido e a direita nao e'.
   const partes = p.split(/\s+-\s+/);
-  if (partes.length === 2 && isLabel(partes[0]) && !isLabel(partes[1])) p = `${partes[1]} - ${partes[0]}`;
+  const rotuloComposto = (s: string) => RESULTADO_E_AMBAS.test(s) || TOTAL_E_AMBAS.test(s);
+  if (partes.length === 2 && (isLabel(partes[0]) || rotuloComposto(partes[0])) && !isLabel(partes[1]) && !rotuloComposto(partes[1])) p = `${partes[1]} - ${partes[0]}`;
   return p;
 }
 export function formatos(text: string, teams: Teams): string {

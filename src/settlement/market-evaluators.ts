@@ -16,9 +16,32 @@ export function scoreFor(scope: Scope, ctx: EvaluationContext): FinalScore | nul
   }
   return score;
 }
+// Linha de quarto (x.25 / x.75) e' asiatica: metade da aposta em cada linha
+// vizinha. "Mais de 1.25" = metade em 1.0 + metade em 1.5. Ganha/perde inteira
+// quando as duas metades concordam; anulada numa e decidida na outra vira meia.
+export const isQuarter = (line: number | undefined) => line !== undefined && (line * 4) % 2 !== 0 && (line * 4) % 1 === 0;
+export function asiatico(line: number, avalia: (linha: number) => 'WON' | 'LOST' | 'VOID'): 'WON' | 'LOST' | 'VOID' | 'HALF_WON' | 'HALF_LOST' {
+  if (!isQuarter(line)) return avalia(line);
+  const a = avalia(line - 0.25), b = avalia(line + 0.25);
+  if (a === b) return a;
+  const par = [a, b].sort().join('+');
+  if (par === 'VOID+WON') return 'HALF_WON';
+  if (par === 'LOST+VOID') return 'HALF_LOST';
+  return 'VOID'; // LOST+WON nao acontece com linhas a 0.5 de distancia
+}
+const MEIA_PT: Record<string, string> = { HALF_WON: ', meio ganho (linha asiática)', HALF_LOST: ', meio perdido (linha asiática)', VOID: '', WON: '', LOST: '' };
 function compare(value: number, c: Condition, text: string): Evaluation {
+  if (c.operator !== 'AT_LEAST' && isQuarter(c.line)) {
+    const outcome = asiatico(c.line!, (l) => (value === l ? 'VOID' : (c.operator === 'UNDER' ? value < l : value > l) ? 'WON' : 'LOST'));
+    return { outcome, text: `${text}${MEIA_PT[outcome]}` };
+  }
   if (value === c.line && c.operator !== 'AT_LEAST') return { outcome: 'VOID', text: `${text}, exatamente a linha ${c.line}` };
   return decided(c.operator === 'UNDER' ? value < c.line! : c.operator === 'AT_LEAST' ? value >= c.line! : value > c.line!, text);
+}
+// Handicap (gols ou escanteios): diferenca do lado escolhido mais a linha.
+function handicap(diffSemLinha: number, line: number, text: string): Evaluation {
+  const outcome = asiatico(line, (l) => { const d = diffSemLinha + l; return d === 0 ? 'VOID' : d > 0 ? 'WON' : 'LOST'; });
+  return { outcome, text: outcome === 'VOID' ? `handicap empatado: ${text}` : `handicap ${line}: ${text}${MEIA_PT[outcome]}` };
 }
 export function evaluateScore(c: Condition, ctx: EvaluationContext): Evaluation {
   const s = scoreFor(c.scope, ctx);
@@ -34,10 +57,7 @@ export function evaluateScore(c: Condition, ctx: EvaluationContext): Evaluation 
     case 'RESULTADO_FINAL': case 'RESULTADO_1T': return decided(result(s)===c.pick,text);
     case 'RESULTADO_CORRETO': return decided(s.home===c.home && s.away===c.away,text);
     case 'DUPLA_CHANCE': return decided(c.picks!.includes(result(s)),text);
-    case 'HANDICAP': {
-      const diff = (c.side === 'HOME' ? s.home-s.away : s.away-s.home)+c.line!;
-      return diff === 0 ? { outcome:'VOID',text:`handicap empatado: ${text}` } : decided(diff>0,`handicap ${c.line}: ${text}`);
-    }
+    case 'HANDICAP': return handicap(c.side === 'HOME' ? s.home-s.away : s.away-s.home, c.line!, text);
     case 'CLEAN_SHEET': case 'VENCER_SEM_SOFRER': {
       const clean = (c.side === 'HOME' ? s.away : s.home)===0;
       const met = clean && (c.normalizedMarket !== 'VENCER_SEM_SOFRER' || result(s)===c.side);
@@ -72,6 +92,7 @@ export function evaluateTeamStat(c: Condition, ctx: EvaluationContext): Evaluati
   const s=rows[0];
   // Empate na estatística perde pra quem apostou num time: "maior número de"
   // tem a opção empate própria.
+  if (c.normalizedMarket==='HANDICAP_ESCANTEIOS') return handicap(c.side==='HOME' ? s.home-s.away : s.away-s.home, c.line!, `escanteios${ESCOPO_PT[c.scope]}: ${ctx.teams.home} ${s.home} x ${s.away} ${ctx.teams.away}`);
   if (c.normalizedMarket.startsWith('EQUIPE_MAIS_')) return decided(result(s)===c.pick,`${METRICA_PT[c.metric!] ?? c.metric}${ESCOPO_PT[c.scope]}: ${ctx.teams.home} ${s.home} x ${s.away} ${ctx.teams.away}`);
   const value=c.side==='HOME' ? s.home : c.side==='AWAY' ? s.away : s.home+s.away;
   // A explicação é o que o usuário lê na conferência pra aceitar ou não: sem

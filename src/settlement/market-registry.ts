@@ -18,10 +18,10 @@ export const MARKET_REGISTRY: readonly MarketDefinition[] = [
   ...definitions(['RESULTADO_1T','TOTAL_GOLS_HT'],['SCORE_PERIODS'],parseScoreMarket,evaluateScore,'PARCIAL'),
   ...definitions(['INTERVALO_FINAL'],['SCORE_PERIODS','SCORE_FULL_TIME'],parsePeriods,evaluatePeriods,'PARCIAL'),
   ...definitions(['AMBOS_TEMPOS_COM_GOL','TIME_MARCA_EM_AMBOS_TEMPOS','VENCER_UM_DOS_TEMPOS','VENCER_AMBOS_TEMPOS'],['SCORE_PERIODS'],parsePeriods,evaluatePeriods,'PARCIAL'),
-  ...definitions(['TOTAL_ESCANTEIOS','TIME_TOTAL_ESCANTEIOS','EQUIPE_MAIS_ESCANTEIOS','EQUIPE_MAIS_CARTOES','EQUIPE_MAIS_CHUTES','EQUIPE_MAIS_CHUTES_A_GOL','TOTAL_CARTOES','TIME_TOTAL_CARTOES','TOTAL_CHUTES','TOTAL_CHUTES_A_GOL','FALTAS','IMPEDIMENTOS','DEFESAS'],['TEAM_STATS'],parseTeamStat,evaluateTeamStat,'PARCIAL'),
+  ...definitions(['TOTAL_ESCANTEIOS','TIME_TOTAL_ESCANTEIOS','HANDICAP_ESCANTEIOS','EQUIPE_MAIS_ESCANTEIOS','EQUIPE_MAIS_CARTOES','EQUIPE_MAIS_CHUTES','EQUIPE_MAIS_CHUTES_A_GOL','TOTAL_CARTOES','TIME_TOTAL_CARTOES','TOTAL_CHUTES','TOTAL_CHUTES_A_GOL','FALTAS','IMPEDIMENTOS','DEFESAS'],['TEAM_STATS'],parseTeamStat,evaluateTeamStat,'PARCIAL'),
   ...definitions(['PRIMEIRO_GOL','PROXIMO_GOL','ULTIMO_GOL'],['INCIDENTS','SCORE_FULL_TIME'],parseIncidents,evaluateIncidents,'PARCIAL'),
   ...definitions(['PENALTI_NO_JOGO','CARTAO_VERMELHO'],['INCIDENTS'],parseIncidents,evaluateIncidents,'PARCIAL'),
-  ...definitions(['JOGADOR_MARCA','JOGADOR_ASSISTENCIA','JOGADOR_GOL_OU_ASSISTENCIA','JOGADOR_CHUTE_A_GOL','TOTAL_CHUTES_JOGADOR','CARTAO_JOGADOR','JOGADOR_FALTAS','JOGADOR_FALTAS_SOFRIDAS','JOGADOR_DEFESAS','JOGADOR_DESARMES','JOGADOR_TOCA'],['PLAYER_STATS'],parsePlayer,evaluatePlayer,'PARCIAL'),
+  ...definitions(['JOGADOR_MARCA','JOGADOR_GOLS','JOGADOR_ASSISTENCIA','JOGADOR_GOL_OU_ASSISTENCIA','JOGADOR_CHUTE_A_GOL','TOTAL_CHUTES_JOGADOR','CARTAO_JOGADOR','JOGADOR_FALTAS','JOGADOR_FALTAS_SOFRIDAS','JOGADOR_DEFESAS','JOGADOR_DESARMES','JOGADOR_TOCA'],['PLAYER_STATS'],parsePlayer,evaluatePlayer,'PARCIAL'),
   // Montado direto no parseMarket (classificacao), antes da regra que recusa
   // prorrogação/pênaltis: o mercado só lê quem avançou, nunca o placar.
   { normalizedMarket:'CLASSIFICA', aliases:['classifica','para classificar','para avancar'], requiredData:['QUALIFICATION'], confidence:'HIGH', unsupportedReason:'DADO_INDISPONIVEL', status:'PARCIAL', parser:()=>null, evaluator:evaluateQualification },

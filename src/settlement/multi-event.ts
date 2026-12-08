@@ -62,6 +62,13 @@ export function selecoesDaMultipla(game: string, market: string): string[] {
     });
   }
   partes = partes.map((p) => p.trim()).filter(Boolean);
+  // Rotulo so' na ultima selecao vale pra todas: "Sim / Sim / Sim - Ambas
+  // marcam", "Mais de 2,5 / Mais de 2,5 - Total de gols do jogo".
+  const ultima = partes.length > 1 ? partes[partes.length - 1].split(/\s+-\s+/) : [];
+  if (ultima.length === 2 && partes.slice(0, -1).every((p) => !/\s-\s|:/.test(p) && p.split(/\s+/).length <= 4)) {
+    const rotulo = ultima[1];
+    partes = partes.map((p, i) => (i < partes.length - 1 ? `${p} - ${rotulo}` : p));
+  }
 
   // Seleção distributiva ("mais de 1.5 gols em cada partida") vira uma por jogo,
   // com o confronto entre parênteses: é a dica que liga cada cópia ao seu jogo
@@ -220,6 +227,10 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
   const semSelecao = jogos.find((_, k) => !cobertos.has(k));
   if (semSelecao) return undecided('COMBINADA_NAO_SEPARADA', `${semSelecao.confronto}: nenhuma seleção ligada a este jogo; ${explicacao}`);
 
+  // Perna meio ganha/perdida (linha asiatica de quarto): odd ajustada nao calculada.
+  if (avaliadas.some((a) => a.resultado.resultId === ResultIdEnum.HALF_WON || a.resultado.resultId === ResultIdEnum.HALF_LOST)) {
+    return undecided('PERNA_ANULADA', `perna com meio resultado (linha asiática), odd ajustada não calculada: ${explicacao}`);
+  }
   if (avaliadas.some((a) => a.resultado.resultId === ResultIdEnum.CANCELED)) {
     return undecided('PERNA_ANULADA', `odd ajustada não calculada: ${explicacao}`);
   }

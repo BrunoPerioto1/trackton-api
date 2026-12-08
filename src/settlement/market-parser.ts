@@ -52,7 +52,8 @@ export function lineSelection(s: string): Pick<Condition, 'operator' | 'line'> |
   const plus = /^(\d+)\+\s*(?:gols?)?$/.exec(s);
   if (!m && !plus) return null;
   const line = Number((m?.[2] ?? plus![1]).replace(',', '.'));
-  if (!Number.isFinite(line) || line < 0 || line > 200 || line * 2 % 1 !== 0) return null;
+  // Meia linha ou quarto asiatico (1.25, 0.75); inteiro tambem (devolve no empate).
+  if (!Number.isFinite(line) || line < 0 || line > 200 || line * 4 % 1 !== 0) return null;
   return { line, operator: plus ? 'AT_LEAST' : /^(mais|over|acima|o)$/.test(m![1]) ? 'OVER' : 'UNDER' };
 }
 // Este nome local evita confundir a seleção do mercado com o utilitário TS Pick.
@@ -107,7 +108,8 @@ export function parseScoreMarket(text: string, teams: Teams): Condition | null {
     const m = /^(.+?)\s+\(?([+-]\d+(?:[.,]\d+)?)\)?(?: gols?)?$/.exec(sel);
     const side = m && teamPick(m[1], teams), line = m && Number(m[2].replace(',', '.'));
     // Inteiros só no asiático explícito: handicap europeu possui três saídas.
-    return side && line !== null && Math.abs(line) <= 9 && line * 2 % 1 === 0 && (line % 1 !== 0 || label.includes('asiatico')) ? c('HANDICAP', { side, line }) : null;
+    // Quarto (-0.25, +0.75) so' existe no asiatico, entao vale sem a palavra.
+    return side && line !== null && Math.abs(line) <= 9 && line * 4 % 1 === 0 && (line % 1 !== 0 || label.includes('asiatico')) ? c('HANDICAP', { side, line }) : null;
   }
   // "Sim - Flamengo não sofre gol", "Flamengo não sofre gols".
   for (const [frase, resposta] of [[label, sel], [sel, label]]) {
@@ -173,6 +175,14 @@ export function parseTeamStat(text: string, teams: Teams): Condition | null {
   if (!label) {
     const m = /^(.*?)\s+(escanteios?|corners|cartoes(?: amarelos)?|cards|chutes(?: a gol| ao gol| no gol)?|finalizacoes|faltas|impedimentos|defesas)$/.exec(selection);
     if (!m) return null; selection = m[1]; label = m[2];
+  }
+  // "SK Brann -1,5 - Handicap de escanteios": diferenca de escanteios com linha.
+  // Meia ou quarto: com linha inteira o europeu tem tres saidas.
+  if (/^(?:handicap (?:asiatico )?(?:de )?escanteios|escanteios handicap)$/.test(label)) {
+    const m = /^(.+?)\s+\(?([+-]?\d+(?:[.,]\d+)?)\)?$/.exec(selection);
+    const side = m && teamPick(m[1], teams), line = m ? Number(m[2].replace(',', '.')) : NaN;
+    return side && Number.isFinite(line) && Math.abs(line) <= 20 && line * 4 % 1 === 0 && line % 1 !== 0
+      ? { normalizedMarket: 'HANDICAP_ESCANTEIOS', scope: sc.scope, metric: 'corners', side, line } : null;
   }
   // "Remo - Maior número de cartões", "Flamengo - Maior número de chutes ao gol".
   const mais = label === 'escanteios 1x2' ? 'escanteios' : /^(?:mais|maior numero de|equipe com mais|time com mais) (escanteios|cartoes|chutes ao gol|chutes a gol|chutes no gol|chutes)$/.exec(label)?.[1];
@@ -280,7 +290,10 @@ export function parsePlayer(text: string, teams?: Teams): Condition | null {
     'defesas do goleiro': ['JOGADOR_DEFESAS','saves'], 'total de defesas': ['JOGADOR_DEFESAS','saves'], 'defesas': ['JOGADOR_DEFESAS','saves'],
     'desarmes': ['JOGADOR_DESARMES','tackles'], 'desarmes do jogador': ['JOGADOR_DESARMES','tackles'], 'toca na bola': ['JOGADOR_TOCA','played'], 'toques na bola': ['JOGADOR_TOCA','played'], 'cartoes do jogador': ['CARTAO_JOGADOR','cards'],
   };
-  const def = metrics[label]; if (!def) return null;
+  // "Lamine Yamal mais de 0.5 - Gols": so' com linha (sem linha "gols" e'
+  // rotulo de time). Mais de 0.5 e' o mesmo que marcar a qualquer momento.
+  const golsJogador = /^(?:gols|total de gols do jogador|gols do jogador)$/.test(label) && /\s(?:mais|menos|over|under) /.test(selection);
+  const def = golsJogador ? ['JOGADOR_GOLS','goals'] as [string,string] : metrics[label]; if (!def) return null;
   const m = /^(.+?)\s+((?:mais|menos|over|under|acima|abaixo)\s+.*|\d+\+)$/.exec(selection);
   const line = m ? lineSelection(m[2]) : { operator: 'OVER' as const, line: 0.5 };
   let participant = m ? m[1] : selection;

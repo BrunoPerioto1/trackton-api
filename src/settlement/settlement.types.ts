@@ -42,7 +42,8 @@ export interface SettlementContext extends Facts {
   cardCounting?: 'RED_COUNTS_TWO';
 }
 export interface EvaluationContext extends SettlementContext { score: FinalScore | null; teams: Teams }
-export type Evaluation = { outcome: 'WON' | 'LOST' | 'VOID'; text: string } | { outcome: 'UNKNOWN'; reason: Reason; text: string };
+// HALF_*: linha asiatica de quarto (1.25, -0.75), metade da aposta em cada linha vizinha.
+export type Evaluation = { outcome: 'WON' | 'LOST' | 'VOID' | 'HALF_WON' | 'HALF_LOST'; text: string } | { outcome: 'UNKNOWN'; reason: Reason; text: string };
 export interface MarketDefinition {
   normalizedMarket: string;
   aliases: readonly string[];

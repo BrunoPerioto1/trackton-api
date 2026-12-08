@@ -12,7 +12,9 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // toda sugestão calculada antes disso pode ter "indisponível" falso.
 // v5: múltipla de vários jogos liquidada por perna, e rótulos novos do canal.
 // v6: formatos das casas (ordem invertida, "do jogo", prefixo do confronto, placar com os times).
-export const ENGINE_VERSION = '2026-12-08-formatos-v6';
+// v7: linha asiatica de quarto (meio ganho/perdido), handicap e 1X2 de escanteios,
+// gols de jogador, resultado e ambas marcam.
+export const ENGINE_VERSION = '2026-12-08-mercados-v7';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é
@@ -46,6 +48,11 @@ export function settleBet(market: string, teams: Teams, score: FinalScore | null
   if (outcomes.some(o=>o.outcome==='LOST')) return {resultId:ResultIdEnum.LOST,reason:null,explanation};
   const missing=outcomes.find(o=>o.outcome==='UNKNOWN');
   if (missing?.outcome==='UNKNOWN') return undecided(missing.reason,explanation);
+  // Meia (linha asiatica de quarto): sozinha vira o resultado; numa combinada
+  // a odd ajustada nao e' calculada, como a perna anulada.
+  const meia=outcomes.find(o=>o.outcome==='HALF_WON' || o.outcome==='HALF_LOST');
+  if (meia && outcomes.length>1) return undecided('PERNA_ANULADA',`odd ajustada não calculada: ${explanation}`);
+  if (meia) return {resultId:meia.outcome==='HALF_WON' ? ResultIdEnum.HALF_WON : ResultIdEnum.HALF_LOST,reason:null,explanation};
   if (outcomes.length>1 && outcomes.some(o=>o.outcome==='VOID')) return undecided('PERNA_ANULADA',`odd ajustada não calculada: ${explanation}`);
   if (outcomes.some(o=>o.outcome==='VOID')) return {resultId:ResultIdEnum.CANCELED,reason:null,explanation};
   return {resultId:ResultIdEnum.WON,reason:null,explanation};
