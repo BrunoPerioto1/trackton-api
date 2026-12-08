@@ -3,7 +3,10 @@ import { Kysely } from 'kysely';
 
 import { DATABASE_READ_CONNECTION } from '../db/db.module';
 import type { Database } from '../db/database.types';
-import type { CandidateEvent } from '../../bet/event-matching';
+import {
+  semAdiadosRemarcados,
+  type CandidateEvent,
+} from '../../bet/event-matching';
 
 // Janela de busca em volta da aposta. O job so guarda 30 dias pra frente, e
 // aposta em jogo de ontem nao existe — 1 dia pra tras cobre fuso e jogo que
@@ -51,6 +54,7 @@ export class SportEventRepository {
         'awayName',
         'awayShort',
         'awayCode',
+        'status',
       ])
       .where(
         'startAt',
@@ -64,7 +68,7 @@ export class SportEventRepository {
       )
       .execute();
 
-    return rows;
+    return semAdiadosRemarcados(rows);
   }
 
   // Ultima vez que o coletor gravou alguma coisa. E' o sinal de que a coleta
