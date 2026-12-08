@@ -56,10 +56,31 @@ export const AMBIGUITY_MARGIN = 0.03;
 // Desconto do confronto com mando invertido. Maior que AMBIGUITY_MARGIN de
 // proposito: o mando escrito no texto desempata sem ficar ambiguo.
 export const PENALIDADE_MANDO = 0.05;
+// Parecenca minima pro bonus de "token exclusivo" em scoreTeam.
+export const PISO_EXCLUSIVO = 0.55;
 
 // Sufixo de clube e preposicao que casa de aposta e provider escrevem
 // diferente. "Liverpool FC" e "Liverpool" tem que colidir.
+// Marca de time feminino. Sai do nome (o canal escreve "Barcelona (F)", o
+// SofaScore "FC Badalona Women" ou o nome igual ao masculino, e o coletor poe
+// "(F)" quando falta) e vira uma regra a parte em matchLados.
+const FEMININO = /\((f|w)\)|\b(women|womens|feminino|feminina|fem|ladies|kadin|kadın)\b|\s(f|w)$/i;
+const FEMININO_TOKENS = ['f', 'w', 'women', 'womens', 'feminino', 'feminina', 'fem', 'ladies', 'kadin'];
+
+// Time de base/reserva: "Bayern U19 x Slavia U19" joga a Youth League no mesmo
+// dia do principal, e sem esta regra os dois empatam e nada casa.
+const BASE = /\b(u|sub)[- ]?\d{2}\b|\bii\b|\bjong\b|\breserves?\b|\s(b|2)$/i;
+
+export function isBase(nome: string | null | undefined): boolean {
+  return BASE.test((nome ?? '').replace(FEMININO, '').trim());
+}
+
+export function isFeminino(nome: string | null | undefined): boolean {
+  return FEMININO.test((nome ?? '').trim());
+}
+
 const NOISE_TOKENS = new Set([
+  ...FEMININO_TOKENS,
   'fc',
   'cf',
   'sc',
@@ -98,6 +119,31 @@ const SPORTS: Record<string, string> = {
   'futebol americano': 'american football',
   'american football': 'american football',
   nfl: 'american football',
+  // A agenda por pais (COLETA=agenda no coletor) traz estes. Sem o mapa, tip de
+  // volei "Galatasaray x Panathinaikos" procuraria no futebol e no basquete
+  // tambem, onde os mesmos clubes jogam.
+  volei: 'volleyball',
+  voleibol: 'volleyball',
+  volleyball: 'volleyball',
+  // O SofaScore grava hoquei no gelo como "Hockey".
+  hoquei: 'hockey',
+  'hoquei no gelo': 'hockey',
+  'hoquei sobre o gelo': 'hockey',
+  hockey: 'hockey',
+  'ice hockey': 'hockey',
+  nhl: 'hockey',
+  // E-sports: o banco ja tem jogos com sport "E-sports" (ligas do scanner).
+  'e-sports': 'esports',
+  esports: 'esports',
+  'counter-strike': 'esports',
+  'dota 2': 'esports',
+  valorant: 'esports',
+  handebol: 'handball',
+  andebol: 'handball',
+  handball: 'handball',
+  tenis: 'tennis',
+  tennis: 'tennis',
+  mma: 'mma',
 };
 
 export function normalizeSport(value: string | null | undefined): string {
@@ -123,6 +169,11 @@ const ALIASES: Record<string, string> = {
   colonia: 'koln',
   'juventus turim': 'juventus',
   'atletico madri': 'atletico madrid',
+  // Canal escreve "B. Monchengladbach"; SofaScore grava "Borussia M'gladbach".
+  // (o nome por extenso ja esta mais abaixo, na lista da planilha)
+  'b monchengladbach': 'borussia m gladbach',
+  monchengladbach: 'borussia m gladbach',
+  gladbach: 'borussia m gladbach',
   'manchester utd': 'manchester united',
   'psv eindhoven': 'psv',
   // Dinamarca: a casa escreve o nome em ingles, o provider em danes.
@@ -456,12 +507,23 @@ function shortlist(
   away: string,
   preparo: Preparo,
 ): CandidateEvent[] {
-  const achados = new Set<CandidateEvent>();
-  for (const chave of chavesDeBusca([home, away])) {
-    const eventos = preparo.porChave.get(chave);
-    if (eventos) for (const evento of eventos) achados.add(evento);
-  }
-  return [...achados];
+  const lado = (nome: string) => {
+    const achados = new Set<CandidateEvent>();
+    for (const chave of chavesDeBusca([nome])) {
+      const eventos = preparo.porChave.get(chave);
+      if (eventos) for (const evento of eventos) achados.add(evento);
+    }
+    return achados;
+  };
+  const deCasa = lado(home);
+  const deFora = lado(away);
+  // Com a agenda por pais o cache passa de 15 mil jogos, e "Real", "United" ou
+  // "San" sozinhos trazem milhares: pontuar todos custava ~25 ms por tip.
+  // Evento em que os DOIS lados dao sinal vem primeiro; a uniao fica de
+  // reserva pro caso de nenhum (nome muito diferente de um dos lados).
+  const ambos = [...deCasa].filter((evento) => deFora.has(evento));
+  if (ambos.length) return ambos;
+  return [...new Set([...deCasa, ...deFora])];
 }
 
 function teamId(evento: CandidateEvent, lado: 'home' | 'away'): string {
@@ -506,7 +568,11 @@ function scoreTeam(
       [...tokensChave].every((t) => tokensAlvo.has(t));
     melhor = Math.max(melhor, contido ? 0.95 : similarity(alvo, chave));
   }
-  if (melhor < 0.9) {
+  // Piso: o indice exclusivo agora e' o dos jogos pre-selecionados (matchLados),
+  // bem menor que o cache. Sem piso, "BC Khimki Moscow" virava "Spartak Moscow"
+  // (0,50) so' por "moscow" ser unico ali. Menor caso certo medido: "O. de
+  // Marseille" x "Olympique de Marseille", 0,58.
+  if (melhor < 0.9 && melhor >= PISO_EXCLUSIVO) {
     const exclusivo = [...tokensAlvo].some((token) => {
       const donos = index.get(token);
       return donos?.size === 1 && donos.has(id);
@@ -581,10 +647,25 @@ function matchLados(lados: Lados, preparo: Preparo): EventMatch | null {
   const away = normalizeTeamName(lados.away);
   if (!home || !away) return null;
 
-  const pontuados = shortlist(home, away, preparo)
+  // Jogo feminino so' casa com tip feminina e vice-versa: com a agenda por pais,
+  // "Barcelona x Espanyol" existe nos dois, com o mesmo nome.
+  // Mesma regra pra base/reserva (U19, Sub-20, II, B, Jong).
+  const feminino = isFeminino(lados.home) || isFeminino(lados.away);
+  const base = isBase(lados.home) || isBase(lados.away);
+  const elegiveis = shortlist(home, away, preparo).filter(
+    (evento) =>
+      (isFeminino(evento.homeName) || isFeminino(evento.awayName)) === feminino &&
+      (isBase(evento.homeName) || isBase(evento.awayName)) === base,
+  );
+  // "Token exclusivo" (scoreTeam) medido entre os jogos que sobraram aqui, nao
+  // no cache inteiro: com a agenda por pais sempre existe outro "Slavia" ou
+  // "Marseille" (Sofia, sub-17, 2a divisao), e "Slavia Prague" x "Slavia
+  // Praha" deixava de casar. A pre-selecao ja exige sinal dos dois lados.
+  const index = buildTokenIndex(elegiveis);
+  const pontuados = elegiveis
     .map((evento) => ({
       evento,
-      score: scoreEvent(home, away, evento, preparo.index),
+      score: scoreEvent(home, away, evento, index),
     }))
     .sort((a, b) => b.score - a.score);
 
@@ -694,3 +775,67 @@ function preparar(
   }
   return preparo.elegiveis.length ? preparo : null;
 }
+
+// Busca no banco so' os jogos que podem casar com estes textos, em vez da
+// tabela inteira: com a agenda por pais sao ~20 mil jogos (~6 MB por leitura),
+// e o Supabase Free conta o trafego de saida. Um par por confronto: o inicio
+// de cada palavra (PREFIXO caracteres, como a shortlist) de cada lado, sem
+// acento e com apelido aplicado. O banco traz o jogo em que um lado bate com
+// um e o outro com o outro, em qualquer mando — a mesma exigencia da
+// shortlist, entao nada que casaria fica de fora. Medido em 2026-12-08 com 19
+// mil jogos: ~110 linhas (~33 KB) por pagina de 50 tips, casamento identico.
+export type ParDeBusca = [string[], string[]];
+export const PREFIXO_BUSCA = PREFIXO;
+
+export function paresDeBusca(
+  jogos: Array<{ game: string | null; market?: string | null }>,
+): ParDeBusca[] {
+  const termos = (nome: string) => [
+    ...new Set(
+      normalizeTeamName(nome)
+        .split(' ')
+        .filter((token) => token.length >= PREFIXO)
+        .map((token) => token.slice(0, PREFIXO)),
+    ),
+  ];
+  const pares = new Map<string, ParDeBusca>();
+  for (const { game, market } of jogos) {
+    if (!game) continue;
+    for (const confronto of extractConfrontos(game, market ?? '')) {
+      for (const lados of splitCandidatos(confronto)) {
+        const par: ParDeBusca = [termos(lados.home), termos(lados.away)];
+        if (!par[0].length && !par[1].length) continue;
+        pares.set(JSON.stringify(par), par);
+      }
+    }
+  }
+  return [...pares.values()];
+}
+
+// Mesma limpeza de normalizeTeamName, em SQL: translate() troca letra a letra
+// (por isso so' letras de 1 pra 1; "ß" vira "s", o que basta pra prefixo).
+const SQL_LETRAS: Record<string, string> = {
+  a: 'áàâãäåāăą',
+  c: 'çćč',
+  d: 'ďđð',
+  e: 'éèêëēėęě',
+  g: 'ğ',
+  i: 'íìîïīįı',
+  l: 'ł',
+  n: 'ńñň',
+  o: 'óòôõöőø',
+  r: 'ř',
+  s: 'śšşß',
+  t: 'ţť',
+  u: 'úùûüūůű',
+  y: 'ýÿ',
+  z: 'źžż',
+};
+export const SQL_SEM_ACENTO = {
+  // U+0307 no fim, sem par em 'para': translate() o apaga. E' o ponto que
+  // lower('İ') deixa depois do i em algumas colacoes.
+  de: Object.values(SQL_LETRAS).join('') + String.fromCharCode(0x307),
+  para: Object.entries(SQL_LETRAS)
+    .map(([letra, acentos]) => letra.repeat([...acentos].length))
+    .join(''),
+};

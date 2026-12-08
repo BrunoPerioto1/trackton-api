@@ -1,6 +1,7 @@
 import {
   matchEvent,
   semAdiadosRemarcados,
+  paresDeBusca,
   type CandidateEvent,
 } from './event-matching';
 
@@ -71,6 +72,75 @@ describe('matchEvent', () => {
     expect(
       matchEvent('Atlanta x Boston Celtics', '', CANDIDATOS, 'Futebol'),
     ).toBeNull();
+  });
+
+  it('feminino só casa com feminino', () => {
+    const cands = [
+      evento('m', 'FC Barcelona', 'RCD Espanyol', '2026-12-06T20:00:00Z'),
+      evento('f', 'FC Barcelona (F)', 'RCD Espanyol (F)', '2026-12-06T12:00:00Z'),
+    ];
+    expect(matchEvent('Barcelona (F) x Espanyol (F)', '', cands, 'Futebol')?.externalId).toBe('f');
+    expect(matchEvent('Barcelona x Espanyol', '', cands, 'Futebol')?.externalId).toBe('m');
+  });
+
+  it('time de base não disputa com o principal no mesmo dia', () => {
+    const cands = [
+      evento('p', 'FC Bayern München', 'SK Slavia Praha', '2026-12-08T20:00:00Z'),
+      evento('y', 'FC Bayern München U19', 'Slavia Praha U19', '2026-12-08T15:00:00Z'),
+      evento('o', 'Osasuna B', 'Terrassa FC', '2026-12-06T15:00:00Z'),
+    ];
+    expect(matchEvent('Bayern München x Slavia Praha', '', cands, 'Futebol')?.externalId).toBe('p');
+    expect(matchEvent('Bayern U19 x Slavia U19', '', cands, 'Futebol')?.externalId).toBe('y');
+    expect(matchEvent('Osasuna II x Terrassa FC', '', cands, 'Futebol')?.externalId).toBe('o');
+  });
+
+  it('múltipla com apelido abreviado do canal', () => {
+    const cands = [
+      evento('g', 'Bayer 04 Leverkusen', "Borussia M'gladbach", '2026-12-05T17:30:00Z'),
+      evento('m', 'AS Monaco', 'Angers SCO', '2026-12-05T20:00:00Z'),
+    ];
+    expect(
+      matchEvent('Bayer Leverkusen x B. Monchengladbach / Monaco x Angers', '', cands, 'Futebol')
+        ?.externalId,
+    ).toBe('g');
+  });
+
+  it('vôlei e hóquei casam só no próprio esporte (nomes reais do SofaScore)', () => {
+    const multi = [
+      evento('f', 'Galatasaray', 'Panathinaikos', '2026-12-08T17:00:00Z'),
+      evento('v', 'Galatasaray', 'Panathinaikos', '2026-12-08T15:00:00Z', {
+        sport: 'Volleyball',
+      }),
+      evento('h', 'BYD Energie Karlovy Vary', 'HC Vítkovice Ridera', '2026-12-08T16:00:00Z', {
+        sport: 'Hockey',
+      }),
+    ];
+    expect(
+      matchEvent('Galatasaray Istanbul x Panathinaikos', '', multi, 'Vôlei')?.externalId,
+    ).toBe('v');
+    expect(
+      matchEvent('Energie Karlovy Vary x HC Vitkovice', '', multi, 'Hóquei')?.externalId,
+    ).toBe('h');
+    expect(
+      matchEvent('Energie Karlovy Vary x HC Vitkovice', '', multi, 'Hóquei no gelo')?.externalId,
+    ).toBe('h');
+    expect(
+      matchEvent('Galatasaray x Panathinaikos', '', multi, 'Handebol'),
+    ).toBeNull();
+  });
+});
+
+describe('paresDeBusca', () => {
+  it('um par por confronto: inicio das palavras de cada lado, sem acento', () => {
+    const pares = paresDeBusca([
+      { game: 'Bayern München x Slavia Praha / AS Roma x Sporting CP', market: '' },
+      { game: 'Bayern München x Slavia Praha', market: '' },
+      { game: null },
+    ]);
+    expect(pares).toEqual([
+      [['bay', 'mun'], ['sla', 'pra']],
+      [['rom'], ['spo']],
+    ]);
   });
 });
 

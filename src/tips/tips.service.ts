@@ -8,7 +8,7 @@ import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { extractAltHouses } from '../telegram/utils/alt-house.util';
 import { compactTipText } from '../telegram/utils/tip-text.util';
 import { normalizeBetData } from '../bet/bet-normalization';
-import { createMatchCache, matchEvent } from '../bet/event-matching';
+import { createMatchCache, matchEvent, paresDeBusca } from '../bet/event-matching';
 import {
   DIAS_ANTES_RETIDOS,
   SportEventRepository,
@@ -200,7 +200,7 @@ export class TipsService {
     // caso comum), a página inteira sai do banco já cortada.
     const filtraCasa = !!houseIds?.length;
 
-    const [counts, pendentes, pageRows, banca, houses, candidatos] = await Promise.all([
+    const [counts, pendentes, pageRows, banca, houses] = await Promise.all([
       this.tipsRepository.countByStatus(uid, minPercentFilter),
       // Só pra somar a stake das pendentes: é o conjunto pequeno (janela de 48h).
       this.tipsRepository.findListRows(uid, minPercentFilter, { status: 'pending' }),
@@ -212,9 +212,6 @@ export class TipsService {
       ),
       this.usersService.getUserStake(userId),
       this.houseService.getAllHouses(),
-      // Uma consulta só pra página inteira: o matcher compara nome em memória,
-      // então a mesma janela de eventos serve todas as tips.
-      this.findEventCandidates(),
     ]);
 
     // Poucos nomes de casa distintos se repetem em milhares de tips, e o
@@ -321,7 +318,10 @@ export class TipsService {
     // O horário do jogo entra só agora, sobre a página já cortada. Casar nome
     // custa índice de tokens + Levenshtein sobre centenas de eventos; rodar
     // isso no histórico inteiro travava o request. O cache constrói o índice
-    // uma vez pra página toda.
+    // uma vez pra página toda. Uma consulta só, com os times de todas as tips
+    // da página que ainda não têm horário.
+    const semHorario = pagina.filter((item) => !item.eventStartAt);
+    const candidatos = semHorario.length ? await this.findEventCandidates(semHorario) : [];
     const cache = createMatchCache();
     const data = pagina.map((item) => ({
       ...item,
@@ -341,11 +341,17 @@ export class TipsService {
 
   // Consultivo igual ao da aposta: falha aqui não pode derrubar a lista de
   // tips, então erro vira cache vazio e as tips saem sem horário.
-  private async findEventCandidates(): Promise<CandidateEvent[]> {
+  // Só os jogos dos times da página (paresDeBusca): a tabela inteira, com a
+  // agenda por país, são ~20 mil linhas e ~4 MB de tráfego do Supabase por
+  // request.
+  private async findEventCandidates(
+    itens: Array<{ game: string | null; market: string | null }>,
+  ): Promise<CandidateEvent[]> {
     try {
       return await this.sportEventRepository.findCandidates(
         new Date(),
         DIAS_ANTES_RETIDOS,
+        paresDeBusca(itens),
       );
     } catch (error) {
       this.logger.warn(`[TIP_EVENT] result=error ${(error as Error).message}`);

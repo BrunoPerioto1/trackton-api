@@ -22,7 +22,7 @@ import {
   type FilterGetBets,
 } from '../infra/repository/bet.repository';
 import { SportEventRepository } from '../infra/repository/sport-event.repository';
-import { createMatchCache, matchEvent, matchEvents } from './event-matching';
+import { createMatchCache, matchEvent, matchEvents, paresDeBusca } from './event-matching';
 import type { NewBetEvent } from '../db_types/BetEvents';
 import { calculateProfit } from '../common/utils/bet.utils';
 import { BetFilterDto } from './dto/bet-filter.dto';
@@ -72,8 +72,12 @@ export class BetService {
       pernas: [] as Omit<NewBetEvent, 'betId'>[],
     };
     try {
-      const candidatos =
-        await this.sportEventRepository.findCandidates(betTime);
+      // So' os jogos dos times desta aposta (ver findCandidates).
+      const candidatos = await this.sportEventRepository.findCandidates(
+        betTime,
+        undefined,
+        paresDeBusca([{ game, market }]),
+      );
       const cache = createMatchCache();
 
       // Multipla de varios jogos: guarda cada confronto que casou, mesmo que
