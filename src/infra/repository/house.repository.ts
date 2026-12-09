@@ -241,6 +241,19 @@ export class HouseRepository {
       .execute();
   }
 
+  /** Quantas apostas o usuário tem em cada casa (só casas com aposta). */
+  async findBetCountsByHouse(userId: UserId): Promise<Record<number, number>> {
+    const rows = await this.dbRead
+      .selectFrom('bets')
+      .where('userId', '=', userId)
+      .where('deletedAt', 'is', null)
+      .where('houseId', 'is not', null)
+      .select((eb) => ['houseId', eb.fn.countAll().as('total')])
+      .groupBy('houseId')
+      .execute();
+    return Object.fromEntries(rows.map((r) => [Number(r.houseId), Number(r.total)]));
+  }
+
   findHouseRanking(userId: UserId, startDate?: Date, endDate?: Date) {
     return this.dbRead
       .selectFrom('bettingHouses as bh')

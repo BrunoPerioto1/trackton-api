@@ -36,7 +36,7 @@ export function tipsCopyKeyboard(
 
   const actions: InlineKeyboardButton[] = [
     editButton(tipId),
-    { text: '❌ Descartar', callback_data: `aposta_caiu${suffix}` },
+    { text: '❌', callback_data: `aposta_caiu${suffix}` },
   ];
   if (!alts.length)
     return {
@@ -74,9 +74,9 @@ export function tipsCopyKeyboard(
 function editButton(tipId?: number): InlineKeyboardButton {
   const url = frontUrl(`/tg/editar?tip=${tipId}`);
   if (tipId !== undefined && url.startsWith('https://'))
-    return { text: '✏️ Editar', web_app: { url } };
+    return { text: '✏️', web_app: { url } };
   return {
-    text: '✏️ Editar',
+    text: '✏️',
     callback_data: tipId !== undefined ? `editar:${tipId}` : 'editar',
   };
 }

@@ -700,7 +700,7 @@ export class BetTextService {
     const originalText = sepIndex >= 0 ? promptText.slice(sepIndex + 2) : '';
     if (!originalText) {
       await ctx.reply(
-        '❌ Não consegui recuperar o texto original. Clica em Editar de novo.',
+        '❌ Não consegui recuperar o texto original. Toque no ✏️ de novo.',
       );
       return;
     }

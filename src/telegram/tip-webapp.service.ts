@@ -29,7 +29,6 @@ import {
   extractLimitFromText,
   extractOddFromText,
 } from './utils/tip-extractors.util';
-import { extractAltHouses } from './utils/alt-house.util';
 import { remapEntities } from './utils/tip-text.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { errorArgs } from '../common/utils/log';
@@ -40,8 +39,25 @@ export interface TipWebAppView {
   house: string | null;
   odd: number | null;
   limit: number | null;
-  /** Casa atual, as alternativas da tip e depois as cadastradas, sem repetir. */
+  /** Casa cadastrada que bate com o 🏠 da cópia (null se nenhuma bate). */
+  houseId: number | null;
+  /** Casas ativas pro seletor (o CasaSheet do site). */
+  houseOptions: { id: number; name: string }[];
+  /** Apostas do usuário por casa: as "usadas recentemente" do seletor. */
+  houseCounts: Record<number, number>;
   houses: string[];
+}
+
+// Sem nulos e sem repetir nome (sem diferença de maiúscula), na ordem.
+function uniqueNames(names: (string | null | undefined)[]): string[] {
+  const seen = new Set<string>();
+  return names.filter((name): name is string => {
+    if (!name) return false;
+    const key = name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 /**
@@ -71,9 +87,7 @@ export class TipWebAppService {
       process.env.TELEGRAM_BOT_TOKEN ?? '',
     );
     if (!telegramUserId)
-      throw new UnauthorizedException(
-        'Abra pelo botão ✏️ Editar da tip no Telegram.',
-      );
+      throw new UnauthorizedException('Abra pelo botão ✏️ da tip no Telegram.');
     const user = await this.usersService.findByTelegramUserId(telegramUserId);
     if (!user)
       throw new ForbiddenException(
@@ -89,30 +103,26 @@ export class TipWebAppService {
     const { userId } = await this.authenticate(authorization);
     const delivery = await this.editableDelivery(tipId, userId);
     const house = extractHouseFromText(delivery.text);
-    const registered = (await this.houseService.getAllHouses())
+    const [all, houseCounts, houseId] = await Promise.all([
+      this.houseService.getAllHouses(),
+      this.houseService.getBetCountsByHouse(userId),
+      this.houseService.resolveHouseIdFromText(delivery.text),
+    ]);
+    const houseOptions = all
       .filter((h) => h.active !== false)
-      .map((h) => h.name)
-      .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    const seen = new Set<string>();
-    const houses = [
-      house,
-      ...extractAltHouses(delivery.text).map((a) => a.name),
-      ...registered,
-    ]
-      .filter((name): name is string => !!name)
-      .filter((name) => {
-        const key = name.toLowerCase();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
+      .map((h) => ({ id: h.id, name: h.name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
     return {
       tipId,
       text: delivery.text,
       house,
+      houseId: houseId ?? null,
       odd: extractOddFromText(delivery.text),
       limit: extractLimitFromText(delivery.text),
-      houses,
+      houseOptions,
+      houseCounts,
+      // Lista de nomes da primeira versão da tela, até ela sair do ar.
+      houses: uniqueNames([house, ...houseOptions.map((h) => h.name)]),
     };
   }
 

@@ -93,6 +93,10 @@ export class HouseService {
     }));
   }
 
+  async getBetCountsByHouse(userId: number): Promise<Record<number, number>> {
+    return this.houseRepository.findBetCountsByHouse(userId as UserId);
+  }
+
   async getHouseLogo(id: number) {
     const logo = await this.houseRepository.findLogo(id as BettingHouseId);
     if (!logo?.logo) throw new NotFoundException(`House ${id} has no logo`);

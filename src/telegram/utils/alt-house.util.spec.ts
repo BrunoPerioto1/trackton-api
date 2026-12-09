@@ -90,7 +90,7 @@ describe('tipsCopyKeyboard depois do ✏️ Editar', () => {
     const textos = tipsCopyKeyboard(7, editado)
       .inline_keyboard.flat()
       .map((b) => b.text);
-    expect(textos).toEqual(['Planilhar', '✏️ Editar', '❌ Descartar']);
+    expect(textos).toEqual(['Planilhar', '✏️', '❌']);
   });
 });
 
@@ -98,7 +98,7 @@ describe('tipsCopyKeyboard: ✏️ Editar', () => {
   const editar = (tipId?: number) =>
     tipsCopyKeyboard(tipId, '🏠 Cloudbet\n🏷 1.9')
       .inline_keyboard.flat()
-      .find((b) => b.text === '✏️ Editar')!;
+      .find((b) => b.text === '✏️')!;
   const original = process.env.FRONT_URL;
   afterEach(() => {
     if (original === undefined) delete process.env.FRONT_URL;
@@ -108,18 +108,18 @@ describe('tipsCopyKeyboard: ✏️ Editar', () => {
   it('abre o Mini App da tip no front', () => {
     process.env.FRONT_URL = 'https://stsfront.vercel.app/';
     expect(editar(7)).toEqual({
-      text: '✏️ Editar',
+      text: '✏️',
       web_app: { url: 'https://stsfront.vercel.app/tg/editar?tip=7' },
     });
   });
 
   it('front sem https (local) fica no prompt de texto', () => {
     process.env.FRONT_URL = 'http://localhost:8080';
-    expect(editar(7)).toEqual({ text: '✏️ Editar', callback_data: 'editar:7' });
+    expect(editar(7)).toEqual({ text: '✏️', callback_data: 'editar:7' });
   });
 
   it('cópia sem tip fica no prompt de texto', () => {
     process.env.FRONT_URL = 'https://stsfront.vercel.app';
-    expect(editar()).toEqual({ text: '✏️ Editar', callback_data: 'editar' });
+    expect(editar()).toEqual({ text: '✏️', callback_data: 'editar' });
   });
 });
