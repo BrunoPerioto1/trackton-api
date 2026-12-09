@@ -98,7 +98,7 @@ describe('compactTipText', () => {
     const houseOff = stake.indexOf('Stake.com');
     const r = compactTipText(stake, [
       { type: 'text_link', offset: houseOff, length: 9, url: 'https://stake.com' },
-      { type: 'text_link', offset: calcOff, length: 4, url: 'https://calc.peixeesperto.com.br' },
+      { type: 'text_link', offset: calcOff, length: 4, url: 'https://calc.exemplo.com.br' },
     ]);
     expect(r.text).toBe([
       '🏠 Stake',

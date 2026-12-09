@@ -83,12 +83,20 @@ export function extractLinkFromText(text: string): string | null {
 }
 
 // O "Odd mudou? Clique AQUI e calcule quanto vale" é um text_link: a URL do
-// calculador (calc.peixeesperto.com.br/?justa=X) só existe em `entities`,
-// nunca no texto puro — por isso extractLinkFromText não a enxerga (e pegaria
-// o link da casa, que vem antes). Pega SÓ essa: primeiro pela URL do
-// calculador, e se o domínio mudar, pelo texto que o link cobre.
-const CALC_LINK_HOST = /^https?:\/\/(?:[\w-]+\.)*peixeesperto\.com\.br\b/i;
+// calculador (<TIP_CALC_HOST>/?justa=X) só existe em `entities`, nunca no
+// texto puro — por isso extractLinkFromText não a enxerga (e pegaria o link
+// da casa, que vem antes). Pega SÓ essa: primeiro pelo domínio do calculador
+// (env TIP_CALC_HOST, ex.: "exemplo.com.br", subdomínios incluídos), e sem a
+// env ou se o domínio mudar, pelo texto que o link cobre.
 const CALC_LINK_LABEL = /odd mudou|calcule quanto vale|quanto vale/i;
+
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Lida a cada chamada: o teste troca a env sem reimportar o módulo.
+function calcHost(): string | null {
+  const host = (process.env.TIP_CALC_HOST ?? '').trim().toLowerCase();
+  return host ? escapeRegex(host) : null;
+}
 
 export function extractCalcLinkFromEntities(
   text: string,
@@ -101,7 +109,10 @@ export function extractCalcLinkFromEntities(
     (e) => e.type === 'text_link' && typeof e.url === 'string',
   );
 
-  const byHost = links.find((e) => CALC_LINK_HOST.test(e.url as string));
+  const host = calcHost();
+  const hostUrl = host ? new RegExp(`^https?://(?:[\\w-]+\\.)*${host}(?![\\w.-])`, 'i') : null;
+
+  const byHost = hostUrl ? links.find((e) => hostUrl.test(e.url as string)) : undefined;
   if (byHost) return byHost.url as string;
 
   const byLabel = links.find((e) =>
@@ -110,7 +121,8 @@ export function extractCalcLinkFromEntities(
   if (byLabel) return byLabel.url as string;
 
   // Fallback pro caso raro da URL vir colada no texto em vez de embutida.
-  const raw = (text ?? '').match(/https?:\/\/\S*peixeesperto\.com\.br\S*/i);
+  if (!host) return null;
+  const raw = (text ?? '').match(new RegExp(`https?://(?:[\\w-]+\\.)*${host}(?![\\w.-])\\S*`, 'i'));
   return raw ? raw[0] : null;
 }
 
