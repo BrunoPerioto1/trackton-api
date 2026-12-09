@@ -3,7 +3,6 @@ import { ApiExcludeEndpoint, ApiTags } from '@nestjs/swagger';
 import { Telegraf } from 'telegraf';
 import { TELEGRAM_BOT } from './telegram-bot.provider';
 import { UsersRepository } from '../infra/repository/users.repository';
-import { ADMIN_ROLE_ID } from '../common/guards/admin.guard';
 import { CronGuard } from '../common/guards/cron.guard';
 import { daysUntil, subscribeKeyboard, subscribeLine } from '../users/access';
 import { RateLimitService } from '../common/rate-limit/rate-limit.service';
@@ -63,19 +62,9 @@ export class AccessController {
       }
     }
 
+    // O resumo fica só no log: o admin pediu pra não receber no Telegram.
     if (summary.length) {
-      const admins =
-        await this.usersRepository.findAdminsWithTelegram(ADMIN_ROLE_ID);
-      for (const admin of admins) {
-        await this.bot.telegram
-          .sendMessage(
-            admin.telegramUserId as number,
-            `📅 Pro acabando (sem assinatura):\n${summary.join('\n')}`,
-          )
-          .catch((error) =>
-            this.logger.error(...errorArgs('⚠️ Resumo de vencimentos falhou', error)),
-          );
-      }
+      this.logger.log(`Pro acabando (sem assinatura):\n${summary.join('\n')}`);
     }
 
     // Faxina diária do contador de limite (janelas de mais de um dia).

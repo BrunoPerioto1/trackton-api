@@ -4,6 +4,7 @@ import { Telegraf } from 'telegraf';
 import { TELEGRAM_BOT } from '../telegram/telegram-bot.provider';
 import { UsersRepository } from '../infra/repository/users.repository';
 import { CronGuard } from '../common/guards/cron.guard';
+import { ADMIN_ROLE_ID } from '../common/guards/admin.guard';
 import { frontUrl } from '../common/utils/front-url';
 import { SettlementService } from './settlement.service';
 
@@ -34,6 +35,8 @@ export class SettlementCronController {
     for (const { userId } of comNovidade) {
       const user = await this.usersRepository.findById(userId);
       if (!user?.telegramUserId || user.isActive === false) continue;
+      // Admin não recebe o aviso: confere direto na tela /settlement.
+      if (user.roleId === ADMIN_ROLE_ID) continue;
       // O total esperando, não só as novas: é o número que o badge mostra.
       const { suggestions } = await this.settlementService.queue(userId);
       if (!suggestions) continue;
