@@ -5,7 +5,9 @@ import type { IncomingMessage, ServerResponse } from 'http';
 // function serverless, que não suporta emissão de metadata de decorator.
 import { createNestApp } from '../dist/create-app';
 
-type RequestHandler = (req: IncomingMessage, res: ServerResponse) => void;
+const SLOW_READY_MS = 500;
+
+type RequestHandler =(req: IncomingMessage, res: ServerResponse) => void;
 
 // Cacheado no escopo do módulo: sobrevive entre invocações no mesmo
 // container (só recria o app do Nest em cold start, não a cada request).
@@ -32,8 +34,11 @@ export default async function handler(
   const startedAt = performance.now();
   const coldStart = expressAppPromise === null;
   const expressApp = await getExpressApp();
-  console.log(
-    `[APP_READY] cold_start=${coldStart} wait_ms=${Math.round(performance.now() - startedAt)}`,
-  );
+  const waitMs = Math.round(performance.now() - startedAt);
+  // Só quando diz algo: cold start ou espera longa (outro request ainda
+  // subindo o app). Antes saía em todo request, quase sempre wait_ms=0.
+  if (coldStart || waitMs >= SLOW_READY_MS) {
+    console.log(`[APP_READY] cold_start=${coldStart} wait_ms=${waitMs}`);
+  }
   expressApp(req, res);
 }

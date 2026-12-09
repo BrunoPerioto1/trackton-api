@@ -4,13 +4,17 @@ import { AppModule } from './app.module';
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { errorArgs } from './common/utils/log';
 import { allowedOrigins } from './common/utils/cors';
+import { QuietBootLogger } from './common/utils/quiet-boot-logger';
 
 // Bootstrap do Nest isolado do app.listen() — reaproveitado tanto pelo
 // main.ts (dev local) quanto pela function serverless da Vercel
 // (api/index.ts), que não escuta uma porta, só delega req/res pro Express
 // interno do Nest.
 export async function createNestApp(): Promise<NestExpressApplication> {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // Na Vercel (VERCEL=1) sem a lista de rotas do boot; local continua mostrando.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    ...(process.env.VERCEL ? { logger: new QuietBootLogger() } : {}),
+  });
 
   // Só o front chama pelo navegador (ver allowedOrigins). Webhook do Telegram,
   // cron e job não mandam Origin e não passam por CORS.
