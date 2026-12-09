@@ -25,6 +25,7 @@ import { HouseService } from '../house/house.service';
 import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { TipDeliverySyncService } from './tip-delivery-sync.service';
+import { RetryError, describeError, withTelegramRetry } from './utils/telegram-retry.util';
 
 // DMs ao mesmo tempo no fan-out. O Telegram aceita ~30/s por bot; 8 em voo
 // deixa folga pro resto do bot continuar respondendo.
@@ -132,9 +133,15 @@ export class TipFanoutService {
     // Em paralelo, com teto: um de cada vez, a última DM chegava segundos
     // depois da primeira. Cada envio já trata o próprio erro.
     await forEachWithConcurrency(destinatarios, FANOUT_CONCURRENCY, async (user) => {
-      const stillMember = await this.tipsGroup
-        .isMember(user.telegramUserId as number)
-        .catch(() => false);
+      // Falha na checagem não é "saiu do grupo": grava e segue sem enviar
+      // (antes pulava o usuário sem deixar rastro).
+      let stillMember: boolean;
+      try {
+        stillMember = await this.tipsGroup.isMember(user.telegramUserId as number);
+      } catch (err) {
+        await this.recordFailure(tip.id, user, 'membro', err);
+        return;
+      }
       if (!stillMember) return;
 
       await this.sendTipCopyToUser(
@@ -263,25 +270,27 @@ ${line}`;
         : showKeyboard
           ? this.tipsCopyKeyboard(tip.id, outgoingText)
           : undefined;
-      const sent = hasMedia
-        ? await this.bot.telegram.copyMessage(
-            user.telegramUserId as number,
-            chatId,
-            messageId,
-            {
-              caption: shown.text,
-              caption_entities: shown.entities,
-              reply_markup: keyboard,
-            },
-          )
-        : await this.bot.telegram.sendMessage(
-            user.telegramUserId as number,
-            shown.text,
-            {
-              entities: shown.entities,
-              reply_markup: keyboard,
-            },
-          );
+      const sent = await withTelegramRetry(() =>
+        hasMedia
+          ? this.bot.telegram.copyMessage(
+              user.telegramUserId as number,
+              chatId,
+              messageId,
+              {
+                caption: shown.text,
+                caption_entities: shown.entities,
+                reply_markup: keyboard,
+              },
+            )
+          : this.bot.telegram.sendMessage(
+              user.telegramUserId as number,
+              shown.text,
+              {
+                entities: shown.entities,
+                reply_markup: keyboard,
+              },
+            ),
+      );
 
       // Sem botão não tem o que resolver depois (nem Planilhar nem Caiu),
       // então nem faz sentido guardar delivery pra essa cópia.
@@ -301,8 +310,28 @@ ${line}`;
         if (autoDiscard) await this.tipsService.dismissTip(tip.id, user.id);
       }
     } catch (err) {
-      this.logger.error(...errorArgs(`⚠️ Não foi possível enviar tip para o usuário (telegramUserId=${user.telegramUserId})`, err));
+      await this.recordFailure(tip.id, user, 'envio', err);
     }
+  }
+
+  // Log + linha no banco (tip_delivery_failures): o log da Vercel some em ~1h.
+  private async recordFailure(
+    tipId: number,
+    user: { id: number; telegramUserId: number | null },
+    stage: 'membro' | 'envio',
+    err: unknown,
+  ) {
+    const cause = err instanceof RetryError ? err.cause : err;
+    const attempts = err instanceof RetryError ? err.attempts : 1;
+    this.logger.error(
+      ...errorArgs(
+        `⚠️ Tip ${tipId} não chegou ao usuário (${stage}, ${attempts} tentativa(s), telegramUserId=${user.telegramUserId})`,
+        cause,
+      ),
+    );
+    await this.tipsService
+      .recordDeliveryFailure({ tipId, userId: user.id, stage, error: describeError(cause), attempts })
+      .catch((e: Error) => this.logger.warn(`falha da tip ${tipId} não foi gravada: ${e.message}`));
   }
 
   // Reenvia uma única tip (a pedido do botão "✏️ Editar" da lista) como o

@@ -454,3 +454,15 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     name VARCHAR(200) PRIMARY KEY,
     applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Cópia de tip que não chegou ao usuário mesmo com as novas tentativas.
+CREATE TABLE IF NOT EXISTS tip_delivery_failures (
+    id BIGSERIAL PRIMARY KEY,
+    tip_id BIGINT NOT NULL REFERENCES tips(id),
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    stage TEXT NOT NULL,
+    error TEXT NOT NULL,
+    attempts INTEGER NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tip_delivery_failures_tip_idx ON tip_delivery_failures (tip_id);

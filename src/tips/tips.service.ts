@@ -406,6 +406,24 @@ export class TipsService {
     return this.tipsRepository.undismiss(tipId as TipId, userId as UserId);
   }
 
+  // Cópia que não chegou mesmo com as novas tentativas: fica no banco porque o
+  // log da Vercel some em ~1h e aí não dá mais pra saber o motivo.
+  async recordDeliveryFailure(data: {
+    tipId: number;
+    userId: number;
+    stage: 'membro' | 'envio';
+    error: string;
+    attempts: number;
+  }) {
+    return this.tipsRepository.insertDeliveryFailure({
+      tipId: data.tipId as TipId,
+      userId: data.userId as UserId,
+      stage: data.stage,
+      error: data.error.slice(0, 1000),
+      attempts: data.attempts,
+    });
+  }
+
   async saveDelivery(data: SaveDeliveryData) {
     const delivery: NewTipDelivery = {
       tipId: data.tipId as TipId,

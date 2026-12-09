@@ -9,6 +9,7 @@ import HouseTransactionsTable from '../../db_types/HouseTransactions';
 import type TipsTable from '../../db_types/Tips';
 import type TipDismissalsTable from '../../db_types/TipDismissals';
 import type TipDeliveriesTable from '../../db_types/TipDeliveries';
+import type TipDeliveryFailuresTable from '../../db_types/TipDeliveryFailures';
 import type SportEventsTable from '../../db_types/SportEvents';
 import type EventResultsTable from '../../db_types/EventResults';
 import type EventFactsTable from '../../db_types/EventFacts';
@@ -31,6 +32,7 @@ export interface Database {
   tips: TipsTable
   tipDismissals: TipDismissalsTable
   tipDeliveries: TipDeliveriesTable
+  tipDeliveryFailures: TipDeliveryFailuresTable
   sportEvents: SportEventsTable
   eventResults: EventResultsTable
   eventFacts: EventFactsTable

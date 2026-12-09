@@ -6,6 +6,7 @@ import { ADMIN_ROLE_ID } from '../common/guards/admin.guard';
 import { unlinkedInstructions } from './messages.const';
 import { accessBlock, subscribeKeyboard, subscribeLine } from '../users/access';
 import { errorArgs } from '../common/utils/log';
+import { withTelegramRetry } from './utils/telegram-retry.util';
 
 // Curto o bastante pra um convite esquecido no chat não virar porta aberta. E,
 // como o link pede aprovação, quem não pagou esbarra no bot mesmo com ele na mão.
@@ -107,18 +108,15 @@ export class TipsGroupService {
 
   // Só manda tip pra quem ainda está no grupo Tips — evita continuar mandando
   // DM pra quem já vinculou a conta um dia mas saiu do grupo depois.
+  // Erro que sobra depois das novas tentativas sobe como RetryError: quem chama
+  // decide (o fan-out grava a falha em vez de pular o usuário calado).
   async isMember(telegramUserId: number): Promise<boolean> {
-    if (!this.chatId) return true;
-    try {
-      const member = await this.bot.telegram.getChatMember(
-        this.chatId,
-        telegramUserId,
-      );
-      return member.status !== 'left' && member.status !== 'kicked';
-    } catch (err) {
-      this.logger.error(...errorArgs(`⚠️ Não foi possível checar membro do grupo Tips (telegramUserId=${telegramUserId})`, err));
-      return false;
-    }
+    const chatId = this.chatId;
+    if (!chatId) return true;
+    const member = await withTelegramRetry(() =>
+      this.bot.telegram.getChatMember(chatId, telegramUserId),
+    );
+    return member.status !== 'left' && member.status !== 'kicked';
   }
 
   // Ban sem prazo: dura até o readmit. Só pelo painel: cair no Grátis não

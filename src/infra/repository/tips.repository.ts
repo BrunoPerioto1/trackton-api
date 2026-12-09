@@ -7,6 +7,7 @@ import {
 import type { Database } from '../db/database.types';
 import type { NewTip, TipId } from '../../db_types/Tips';
 import type { NewTipDelivery } from '../../db_types/TipDeliveries';
+import type { NewTipDeliveryFailure } from '../../db_types/TipDeliveryFailures';
 import type { UserId } from '../../db_types/Users';
 
 export interface TipListFilter {
@@ -242,6 +243,10 @@ export class TipsRepository {
   // Guarda só a última cópia de DM mandada pra esse (tip, usuário) — se a tip
   // for reenviada (botão Editar da lista), o registro anterior é substituído,
   // já que só a cópia mais recente é a que ainda está visível pro usuário.
+  async insertDeliveryFailure(failure: NewTipDeliveryFailure) {
+    await this.dbWrite.insertInto('tipDeliveryFailures').values(failure).execute();
+  }
+
   async upsertDelivery(delivery: NewTipDelivery) {
     await this.dbWrite
       .insertInto('tipDeliveries')
