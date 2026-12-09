@@ -4,6 +4,7 @@ import type {
 } from 'telegraf/types';
 import { extractAltHouses } from './alt-house.util';
 import { extractHouseFromText } from './tip-extractors.util';
+import { frontUrl } from '../../common/utils/front-url';
 
 // Telegram corta o texto do botão; nome de casa longo não precisa caber todo.
 const shortName = (name: string) =>
@@ -34,7 +35,7 @@ export function tipsCopyKeyboard(
   const refused = !!text && /^\s*🚫 Você recusou a /m.test(text);
 
   const actions: InlineKeyboardButton[] = [
-    { text: '✏️ Editar', callback_data: `editar${suffix}` },
+    editButton(tipId),
     { text: '❌ Descartar', callback_data: `aposta_caiu${suffix}` },
   ];
   if (!alts.length)
@@ -61,6 +62,22 @@ export function tipsCopyKeyboard(
   // Mais de duas casas no mesmo botão-linha fica ilegível no celular.
   return {
     inline_keyboard: rows.flatMap((r) => (r.length > 2 ? chunk(r, 2) : [r])),
+  };
+}
+
+/**
+ * ✏️ Editar abre o Mini App (tela /tg/editar do front) quando a cópia tem tip.
+ * O Telegram recusa a mensagem inteira com botão web_app fora de https, então
+ * front local (http://localhost) e cópia sem tip ficam no prompt de texto.
+ * O callback `editar` continua tratado: mensagens antigas ainda têm ele.
+ */
+function editButton(tipId?: number): InlineKeyboardButton {
+  const url = frontUrl(`/tg/editar?tip=${tipId}`);
+  if (tipId !== undefined && url.startsWith('https://'))
+    return { text: '✏️ Editar', web_app: { url } };
+  return {
+    text: '✏️ Editar',
+    callback_data: tipId !== undefined ? `editar:${tipId}` : 'editar',
   };
 }
 

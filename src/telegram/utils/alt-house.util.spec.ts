@@ -53,12 +53,14 @@ describe('tipsCopyKeyboard', () => {
   const datas = (k: ReturnType<typeof tipsCopyKeyboard>) =>
     k.inline_keyboard
       .flat()
-      .map((b) => ('callback_data' in b ? b.callback_data : ''));
+      .map((b) =>
+        'callback_data' in b ? b.callback_data : 'web_app' in b ? 'web_app' : '',
+      );
 
   it('sem alternativa fica como sempre', () => {
     expect(datas(tipsCopyKeyboard(7, '🏠 Cloudbet\n🏷 1.9'))).toEqual([
       'planilhar:7',
-      'editar:7',
+      'web_app',
       'aposta_caiu:7',
     ]);
   });
@@ -76,7 +78,7 @@ describe('tipsCopyKeyboard', () => {
     const k = tipsCopyKeyboard(7, `${card}\n\n🚫 Você recusou a Cloudbet`);
     expect(datas(k)).toEqual([
       'planilhar_alt:7:0',
-      'editar:7',
+      'web_app',
       'aposta_caiu:7',
     ]);
   });
@@ -89,5 +91,35 @@ describe('tipsCopyKeyboard depois do ✏️ Editar', () => {
       .inline_keyboard.flat()
       .map((b) => b.text);
     expect(textos).toEqual(['Planilhar', '✏️ Editar', '❌ Descartar']);
+  });
+});
+
+describe('tipsCopyKeyboard: ✏️ Editar', () => {
+  const editar = (tipId?: number) =>
+    tipsCopyKeyboard(tipId, '🏠 Cloudbet\n🏷 1.9')
+      .inline_keyboard.flat()
+      .find((b) => b.text === '✏️ Editar')!;
+  const original = process.env.FRONT_URL;
+  afterEach(() => {
+    if (original === undefined) delete process.env.FRONT_URL;
+    else process.env.FRONT_URL = original;
+  });
+
+  it('abre o Mini App da tip no front', () => {
+    process.env.FRONT_URL = 'https://stsfront.vercel.app/';
+    expect(editar(7)).toEqual({
+      text: '✏️ Editar',
+      web_app: { url: 'https://stsfront.vercel.app/tg/editar?tip=7' },
+    });
+  });
+
+  it('front sem https (local) fica no prompt de texto', () => {
+    process.env.FRONT_URL = 'http://localhost:8080';
+    expect(editar(7)).toEqual({ text: '✏️ Editar', callback_data: 'editar:7' });
+  });
+
+  it('cópia sem tip fica no prompt de texto', () => {
+    process.env.FRONT_URL = 'https://stsfront.vercel.app';
+    expect(editar()).toEqual({ text: '✏️ Editar', callback_data: 'editar' });
   });
 });

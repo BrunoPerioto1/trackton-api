@@ -402,6 +402,10 @@ export class TipsService {
     return this.tipsRepository.dismiss(tipId as TipId, userId as UserId);
   }
 
+  async isDismissed(tipId: number, userId: number) {
+    return this.tipsRepository.isDismissed(tipId as TipId, userId as UserId);
+  }
+
   async undismissTip(tipId: number, userId: number) {
     return this.tipsRepository.undismiss(tipId as TipId, userId as UserId);
   }

@@ -16,7 +16,6 @@ import {
 } from './messages.const';
 import {
   extractLimitFromText,
-  extractOddFromText,
   extractPercent,
   extractRecommendedStakeFromText,
   extractStakeFromText,
@@ -40,6 +39,13 @@ import type { Message } from 'telegraf/types';
 import { errorArgs } from '../common/utils/log';
 import type { MessageEntity } from 'telegraf/types';
 import { remapEntities } from './utils/tip-text.util';
+import {
+  applyTipEdit,
+  limitChanged,
+  recalcRecommendation,
+  tipEditError,
+  type TipEditChanges,
+} from './utils/tip-edit.util';
 import { AiQuotaService } from '../users/ai-quota.service';
 import { FREE_AI_PER_DAY, isPro } from '../users/plan';
 import { frontUrl } from '../common/utils/front-url';
@@ -673,41 +679,10 @@ export class BetTextService {
     }
   }
 
-  // O Planilhar grava o "🎯 Recomendação de aposta" do card, então o card tem
-  // que acompanhar a edição. Limite novo refaz banca × % cortada pelo limite
-  // (subir o limite pode liberar mais stake); só a odd mudando mantém a stake
-  // e refaz o lucro potencial. Card sem 🎯 (sem banca, AVISO) fica como está.
-  private async refreshRecommendation(
-    ctx: BotContext,
-    text: string,
-    limitChanged: boolean,
-  ): Promise<string> {
-    let stake = extractRecommendedStakeFromText(text);
-    if (stake === null) return text;
-
-    const percent = extractPercent(text);
-    if (limitChanged && percent !== null) {
-      const user = await this.usersService.findByTelegramUserId(senderId(ctx));
-      const banca = user
-        ? await this.usersService.getUserStake(user.id)
-        : null;
-      if (banca !== null) stake = (percent / 100) * banca;
-    }
-    const limit = extractLimitFromText(text);
-    if (limit !== null) stake = Math.min(stake, limit);
-
-    const money = (value: number) => value.toFixed(2).replace('.', ',');
-    let out = text.replace(
-      /^(🎯\s*(?:Recomendação de aposta:|Apostar)\s*R?\$?\s*)[\d.,]+/m,
-      `$1${money(stake)}`,
-    );
-    const odd = extractOddFromText(out);
-    if (odd !== null)
-      out = out.replace(
-        /^(💰\s*Lucro(?: potencial:)?\s*R?\$?\s*)[\d.,]+/m,
-        `$1${money(stake * odd - stake)}`,
-      );
-    return out;
+  // Banca de quem respondeu o prompt: limite novo refaz a 🎯 por ela.
+  private async bancaOf(ctx: BotContext): Promise<number | null> {
+    const user = await this.usersService.findByTelegramUserId(senderId(ctx));
+    return user ? this.usersService.getUserStake(user.id) : null;
   }
 
   // Resposta (reply) a um prompt de "✏️ Editar": extrai a odd/limite novos e
@@ -757,44 +732,22 @@ export class BetTextService {
       }
     }
 
-    if (novaOdd === null && novoLimite === null && !novaCasa) {
+    if (novaOdd === null && novoLimite === null && novaCasa === null) {
       await ctx.reply(`❌ Não entendi. ${EDIT_PROMPT_INSTRUCTIONS}`);
       return;
     }
-    if (novaOdd !== null && (!Number.isFinite(novaOdd) || novaOdd <= 1)) {
-      await ctx.reply('❌ Odd inválida.');
-      return;
-    }
-    if (novoLimite !== null && !Number.isFinite(novoLimite)) {
-      await ctx.reply('❌ Limite inválido.');
-      return;
-    }
-    if (novaCasa !== null && !novaCasa) {
-      await ctx.reply('❌ Nome da casa inválido.');
+    const changes: TipEditChanges = { odd: novaOdd, limit: novoLimite, house: novaCasa };
+    const invalid = tipEditError(changes);
+    if (invalid) {
+      await ctx.reply(`❌ ${invalid}`);
       return;
     }
 
-    let novoTexto = originalText;
-    if (novaOdd !== null) {
-      novoTexto = novoTexto.replace(
-        /🏷\s*([\d]+(?:[.,][\d]+)?)/,
-        `🏷 ${novaOdd.toFixed(2)}`,
-      );
-    }
-    if (novoLimite !== null) {
-      novoTexto = novoTexto.replace(
-        /(🚦[^\n]*R\$\s*)([\d.,]+)/,
-        `$1${novoLimite.toFixed(2)}`,
-      );
-    }
-    if (novaCasa) {
-      novoTexto = novoTexto.replace(/^🏠\s*.*$/m, `🏠 ${novaCasa}`);
-    }
+    let novoTexto = applyTipEdit(originalText, changes);
     if (novaOdd !== null || novoLimite !== null) {
-      novoTexto = await this.refreshRecommendation(
-        ctx,
+      novoTexto = recalcRecommendation(
         novoTexto,
-        extractLimitFromText(novoTexto) !== extractLimitFromText(originalText),
+        limitChanged(originalText, novoTexto) ? await this.bancaOf(ctx) : null,
       );
     }
 

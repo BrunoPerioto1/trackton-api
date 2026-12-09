@@ -232,6 +232,16 @@ export class TipsRepository {
     return !!dismissed;
   }
 
+  async isDismissed(tipId: TipId, userId: UserId) {
+    const row = await this.dbRead
+      .selectFrom('tipDismissals')
+      .select('tipId')
+      .where('tipId', '=', tipId)
+      .where('userId', '=', userId)
+      .executeTakeFirst();
+    return !!row;
+  }
+
   async undismiss(tipId: TipId, userId: UserId) {
     await this.dbWrite
       .deleteFrom('tipDismissals')

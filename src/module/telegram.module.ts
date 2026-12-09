@@ -17,6 +17,8 @@ import { TipFanoutService } from '../telegram/tip-fanout.service';
 import { PendentesService } from '../telegram/pendentes.service';
 import { TelegramCallbackService } from '../telegram/telegram-callback.service';
 import { RateLimitModule } from './rate-limit.module';
+import { TipWebAppController } from '../telegram/tip-webapp.controller';
+import { TipWebAppService } from '../telegram/tip-webapp.service';
 
 @Module({
   imports: [
@@ -29,7 +31,7 @@ import { RateLimitModule } from './rate-limit.module';
     TelegramBotModule,
     RateLimitModule,
   ],
-  controllers: [TelegramController, AccessController],
+  controllers: [TelegramController, AccessController, TipWebAppController],
   providers: [
     TelegramService,
     GrokService,
@@ -39,6 +41,7 @@ import { RateLimitModule } from './rate-limit.module';
     TipFanoutService,
     PendentesService,
     TelegramCallbackService,
+    TipWebAppService,
   ],
 })
 export class TelegramModule {}
