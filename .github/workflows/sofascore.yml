@@ -10,13 +10,9 @@
 name: sofascore
 
 on:
-  schedule:
-    # Seg e qui, 11:00 BRT. A coleta pega os proximos 30 dias, entao 2x por
-    # semana ja cobre.
-    - cron: '0 14 * * 1,4'
-    # Todo dia, 08:00 BRT: agenda de amanha (futebol, volei, hoquei, handebol),
-    # todas as ligas por pais. Ver AGENDA_ESPORTES em collect.py.
-    - cron: '0 11 * * *'
+  # Sem schedule: o cron do Actions atrasava horas ou pulava. Quem dispara e' o
+  # crontab da VM Oracle (~/dispara_workflow.sh): agenda todo dia 11:00 UTC,
+  # ligas seg e qui 14:00 UTC.
   workflow_dispatch:
     inputs:
       coleta:
@@ -44,4 +40,4 @@ jobs:
       - run: python jobs/sofascore/collect.py
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          COLETA: ${{ github.event.schedule == '0 11 * * *' && 'agenda' || inputs.coleta || 'ligas' }}
+          COLETA: ${{ inputs.coleta || 'ligas' }}

@@ -12,12 +12,8 @@
 name: sofascore-results
 
 on:
-  schedule:
-    # 3x ao dia (06h, 16h, 22h BRT) pra liquidar jogos encerrados mais cedo.
-    # Minuto 17 de proposito: no minuto 0 a fila do GitHub lota e o disparo
-    # chegou a atrasar 3-4h. Cron do Actions e' sempre UTC (BRT = UTC-3).
-    - cron: '17 9,19 * * *'  # 06h e 16h BRT
-    - cron: '17 1 * * *'     # 22h BRT
+  # Sem schedule: o cron do Actions atrasava horas ou pulava. Quem dispara e' o
+  # crontab da VM Oracle (~/dispara_workflow.sh): 01:17, 09:17 e 19:17 UTC.
   workflow_dispatch:
     inputs:
       max_eventos:
