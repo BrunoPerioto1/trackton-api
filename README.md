@@ -208,7 +208,7 @@ Basic Auth, e **só sobe fora de produção** — o pacote do Scalar quebra o bo
 | Transações | `POST /transactions/new` · `GET /transactions/all` · `GET /transactions/types` |
 | Dashboard | `GET /dashboard/metrics` · `GET /dashboard/metrics-comparison` · `GET /dashboard/daily-summary` · `GET /dashboard/monthly-summary` · `GET /dashboard/date-range` |
 | Tips | `GET /tips` · `POST /tips/:id/planilhar` · `POST /tips/:id/dismiss` · `DELETE /tips/:id/dismiss` |
-| Webhook | `POST /telegram/:token` |
+| Webhook | `POST /telegram` (header `X-Telegram-Bot-Api-Secret-Token`) |
 
 ---
 

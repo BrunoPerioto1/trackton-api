@@ -1,4 +1,4 @@
-import { Controller, Headers, Logger, Param, Post, Req, Res } from '@nestjs/common';
+import { Controller, Headers, Logger, Post, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { timingSafeEqual } from 'crypto';
 import { Request, Response } from 'express';
@@ -32,21 +32,6 @@ export class TelegramController {
     if (!sameSecret(secret, process.env.TELEGRAM_WEBHOOK_SECRET)) {
       return res.status(403).send('Forbidden');
     }
-    return this.process(req, res);
-  }
-
-  /**
-   * URL antiga, com o token no caminho. Só existe pra o bot não cair entre o
-   * deploy e o `npm run telegram:webhook` que registra a URL nova; depois disso
-   * o Telegram não chama mais aqui. Com TELEGRAM_WEBHOOK_SECRET definido e o
-   * webhook novo registrado, dá pra apagar.
-   */
-  @Post(':token')
-  async handleLegacyUpdate(@Param('token') token: string, @Req() req: Request, @Res() res: Response) {
-    if (!sameSecret(token, process.env.TELEGRAM_BOT_TOKEN)) {
-      return res.status(403).send('Forbidden');
-    }
-    this.logger.warn('webhook pela URL antiga (token no caminho): rode npm run telegram:webhook');
     return this.process(req, res);
   }
 

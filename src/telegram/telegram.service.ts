@@ -48,9 +48,10 @@ export class TelegramService implements OnModuleInit {
     this.bot.command('vincular', (ctx) => this.botCommands.handleVincular(ctx));
 
     // DMs livres: processa como aposta direto (fluxo original).
-    // Mensagens do grupo Tips: só chegam aqui porque o betbpbot (repasse) tem
-    // Bot-to-Bot Communication Mode ativado no BotFather (+ admin do grupo +
-    // Group Privacy off) — sem isso o Telegram não entrega updates de
+    // Mensagens do grupo Tips: quem posta é o bot do repassador (outro bot, na
+    // VM Oracle); elas só chegam aqui porque este bot (o da API, @betbpbot)
+    // tem Bot-to-Bot Communication Mode ativado no BotFather (+ admin do grupo
+    // + Group Privacy off) — sem isso o Telegram não entrega updates de
     // mensagens postadas por outro bot. Privacy off também significa que o
     // bot vê mensagens de humanos no grupo — por isso só processa como tip
     // se quem mandou for um bot (evita alguém digitando "%5" ser confundido
