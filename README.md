@@ -2,7 +2,7 @@
 
 Backend em NestJS que controla apostas esportivas: banca, saldo por casa, depósitos, saques e análise de desempenho. A parte que dá gosto de mostrar é a ingestão: você manda o print do bilhete, um áudio ou o texto da tip, e vira aposta estruturada no banco.
 
-Frontend companheiro: **[sts](https://github.com/BrunoPerioto1/sts)**.
+Frontend companheiro: **[trackton](https://github.com/BrunoPerioto1/trackton)**.
 
 ---
 
@@ -12,7 +12,7 @@ Eu registrava aposta em planilha e sempre parava depois de duas semanas. O probl
 
 Então a API aceita as três formas e joga todas no mesmo domínio.
 
-O resultado, visto do [dashboard](https://github.com/BrunoPerioto1/sts): o print vira formulário preenchido, com a origem de cada campo marcada e a tip pendente correspondente oferecida para vínculo.
+O resultado, visto do [dashboard](https://github.com/BrunoPerioto1/trackton): o print vira formulário preenchido, com a origem de cada campo marcada e a tip pendente correspondente oferecida para vínculo.
 
 ![Leitura do bilhete no app web](docs/screenshots/04-nova-aposta-ia.png)
 
@@ -27,7 +27,7 @@ graph LR
     AUD --> P
     TXT --> P
     P["Ingestão<br/>parse → normaliza → casa com tip"] --> API["Domínio de apostas"]
-    WEB["dashboard sts"] -->|REST + JWT| API
+    WEB["dashboard trackton"] -->|REST + JWT| API
     API --> DB[("PostgreSQL")]
 ```
 

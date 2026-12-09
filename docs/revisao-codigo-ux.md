@@ -1,7 +1,7 @@
 # Revisão de código, UX e telas novas (back + front)
 
-Revisão de 2026-09-24 cobrindo `meu-bot-telegram` (API NestJS + jobs Python) e
-`sts` (front React). Caminhos com prefixo `sts/` são do repositório do front.
+Revisão de 2026-09-24 cobrindo `trackton-api` (API NestJS + jobs Python) e
+`trackton` (front React). Caminhos com prefixo `trackton/` são do repositório do front.
 
 Estado no dia: backend com typecheck limpo e 640 testes passando; front com
 typecheck limpo, 46 testes passando e 7 warnings de lint.
@@ -14,13 +14,13 @@ typecheck limpo, 46 testes passando e 7 warnings de lint.
   por todo o valor apostado, incluindo pendentes e canceladas
   (`src/infra/repository/dashboard.repository.ts:189`,
   `src/dashboard/dashboard.service.ts:57`,
-  `sts/src/components/house/HouseDetailsModal.tsx:41`,
-  `sts/src/components/house/mobile/HouseDetailScreen.tsx:36`). O ranking de casas
+  `trackton/src/components/house/HouseDetailsModal.tsx:41`,
+  `trackton/src/components/house/mobile/HouseDetailScreen.tsx:36`). O ranking de casas
   divide só pelo liquidado. Quem tem muita aposta em aberto vê ROI menor.
 - [x] **"Saldo real" não desconta apostas em aberto.** A casa mostra o saldo já
   sem o stake das pendentes; o app conta esse stake como saldo (pendente tem
   lucro null). O ajuste sai negativo no valor das pendentes e fica pra sempre
-  depois que a aposta liquida (`sts/src/components/house/NovaTransacaoModal.tsx:49`,
+  depois que a aposta liquida (`trackton/src/components/house/NovaTransacaoModal.tsx:49`,
   `betsAggregate` em `src/infra/repository/house.repository.ts`). Agregar o
   stake em aberto por casa e comparar com "saldo − em aberto".
 - [x] **Aposta duplicada em clique duplo.** O lock do bot é um `Set` em memória
@@ -35,7 +35,7 @@ typecheck limpo, 46 testes passando e 7 warnings de lint.
 - [x] **Casa desativada some do saldo do usuário.** `findAllHousesBalance` filtra
   `isActive = true` (`src/infra/repository/house.repository.ts:146`).
 - [x] **Exportar apostas no Perfil não funciona.** Pede `perPage: 5000`
-  (`sts/src/lib/bet-exports.ts:33`); o DTO limita em 1000
+  (`trackton/src/lib/bet-exports.ts:33`); o DTO limita em 1000
   (`src/bet/dto/bet-filter.dto.ts:84`) → 400, e o erro não é tratado.
 - [x] **`/stake 1500,50` grava 150050** (`src/telegram/bot-commands.service.ts:108`).
   Usar `normalizeBetNumber`.
@@ -55,16 +55,16 @@ typecheck limpo, 46 testes passando e 7 warnings de lint.
 
 - [ ] **Conferência só calcula quando o usuário clica.** O job traz placar 3x/dia,
   mas o badge conta só sugestões já calculadas
-  (`sts/src/components/layout/BottomNav.tsx:68`). Calcular automaticamente (no fim
+  (`trackton/src/components/layout/BottomNav.tsx:68`). Calcular automaticamente (no fim
   do job ou ao abrir a tela com `settleable > 0`); sugestão não grava resultado.
 - [ ] **Cadastro usa "Nome" como username único**
-  (`sts/src/hooks/auth/use-register-form.ts:49`). Dois "Bruno" colidem com
+  (`trackton/src/hooks/auth/use-register-form.ts:49`). Dois "Bruno" colidem com
   "Username já cadastrado".
 - [ ] **Conta nova cai em "Seu acesso venceu"** com `TRIAL_DAYS=0`
-  (`sts/src/pages/RenovarPage.tsx:35`). Texto certo: "Ative sua conta".
+  (`trackton/src/pages/RenovarPage.tsx:35`). Texto certo: "Ative sua conta".
 - [ ] **Login revela e-mails cadastrados** (`attemptsLeft` só para conta que
   existe, `src/auth/auth.service.ts:77`). Decidir se é aceitável.
-- [ ] **"Esqueci a senha" é um toast** (`sts/src/components/auth/LoginForm.tsx:67`);
+- [ ] **"Esqueci a senha" é um toast** (`trackton/src/components/auth/LoginForm.tsx:67`);
   **"Manter conectado" só lembra o e-mail**.
 - [ ] **`/filtro` aceita qualquer valor ≥ 0**
   (`src/telegram/bot-commands.service.ts:81`); o site aceita 0,01–5
@@ -76,7 +76,7 @@ typecheck limpo, 46 testes passando e 7 warnings de lint.
 - [ ] **Pool do Postgres sem SSL** (`src/infra/db/db.ts:6`), salvo `PGSSLMODE` na Vercel.
 - [ ] **Excluir conta só pede o token** (`src/users/users.service.ts:53`); pedir a senha.
 - [ ] **CORS aberto** (`src/create-app.ts:15`); restringir ao domínio do front.
-- [ ] **Front sem headers de segurança** (CSP, `X-Frame-Options`) em `sts/vercel.json`;
+- [ ] **Front sem headers de segurança** (CSP, `X-Frame-Options`) em `trackton/vercel.json`;
   aproveitar e pôr cache `immutable` em `/assets`.
 - [ ] Sem limite por usuário no `parse-image` (custo OpenAI) e no `/vincular`.
 
@@ -96,7 +96,7 @@ typecheck limpo, 46 testes passando e 7 warnings de lint.
 - [ ] **Lista de tips pagina em memória sobre o histórico inteiro**
   (`src/tips/tips.service.ts:261`).
 - [ ] **Lista de apostas baixa tudo a cada filtro**
-  (`sts/src/hooks/apostas/use-bets-query.ts:57`); paginação virou código morto.
+  (`trackton/src/hooks/apostas/use-bets-query.ts:57`); paginação virou código morto.
   Totais por mês do `monthly-summary`, linhas só do mês expandido.
 
 ## 6. Qualidade de código
@@ -115,14 +115,14 @@ typecheck limpo, 46 testes passando e 7 warnings de lint.
 ## 7. Front: detalhes visuais
 
 - [x] **Tabela do AdminUsers corta colunas** entre 640px e ~1450px: grid de ~1104px
-  com `overflow-hidden` no `AdminPanel` (`sts/src/components/admin/AdminUsers.tsx:19`).
+  com `overflow-hidden` no `AdminPanel` (`trackton/src/components/admin/AdminUsers.tsx:19`).
   Usar `overflow-x-auto` ou trocar `sm:` por `xl:`.
 - [x] **Sidebar com 256px e margem de 248px**
-  (`sts/src/components/layout/AppSidebar.tsx:100`, `AppShell.tsx:58`); estado
+  (`trackton/src/components/layout/AppSidebar.tsx:100`, `AppShell.tsx:58`); estado
   recolhido não persiste. *Largura numa constante só (`SIDEBAR_WIDTH`) e
   recolhido salvo em `localStorage`.*
 - [x] **Dashboard desktop busca o período anterior e não mostra**; filtro por casa
-  sem UI e mandando `house_id` (`sts/src/api/routes/get-dashboard-daily.ts:4`).
+  sem UI e mandando `house_id` (`trackton/src/api/routes/get-dashboard-daily.ts:4`).
   *Régua de KPIs mostra "vs. anterior" (`lib/dashboard-kpi-delta.ts`); filtros
   de casa e esporte no header, enviados como `houseIds`/`sportIds`.*
 - [x] Conferência com verde/vermelho fixos (ignora as cores de Preferências).

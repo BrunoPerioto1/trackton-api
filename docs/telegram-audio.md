@@ -32,7 +32,7 @@ Novos:
 
 ## Teste local
 
-Na raiz do `stsbackend`, configure `OPENAI_API_KEY` no `.env` existente e execute:
+Na raiz do `trackton-api`, configure `OPENAI_API_KEY` no `.env` existente e execute:
 
 ```powershell
 npm run test:bet-audio -- ./aposta.ogg

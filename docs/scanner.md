@@ -242,7 +242,7 @@ TÊNIS · 8                                           [-]    só placar
 
 ## Arquivos
 
-Backend (`stsbackend`):
+Backend (`trackton-api`):
 
 - novos: `src/infra/db/migrations/20261002_scanner_tournaments.sql`,
   `src/db_types/ScannerTournaments.ts`,
@@ -255,7 +255,7 @@ Backend (`stsbackend`):
   `test_settlement_adapter.py`
 - docs: a seção Coleta do `event-dates.md` passa a apontar pra tabela
 
-Front (`sts`):
+Front (`trackton`):
 
 - novos: `src/components/admin/AdminScanner.tsx`,
   `src/pages/AdminScannerPage.tsx`, `src/lib/scanner.ts` (parser da URL e texto

@@ -107,7 +107,7 @@ O log incondicional do JSON/texto bruto do Groq foi removido.
 - `src/telegram/bet-audio.service.spec.ts`: contrato interno do callback de áudio.
 - `docs/bet-ingestion.md`: arquitetura, operação e limitações.
 
-Frontend `sts` não precisou de alterações.
+Frontend `trackton` não precisou de alterações.
 
 ## Verificação executada
 
