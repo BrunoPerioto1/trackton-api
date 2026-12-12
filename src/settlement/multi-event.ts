@@ -182,10 +182,13 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
       return { jogo: '?', posicao: null, resultado: undecided('MERCADO_TRUNCADO', `"${parte}" pode ter sido cortada pelo canal`) };
     }
     // "Mais de 3.5 - Total de cartões (Real Sociedad - Atlético de Madrid)".
-    const dica = /\s*\(([^()]+)\)\s*$/.exec(parte);
-    const texto = dica ? parte.slice(0, dica.index) : parte;
+    // Só é o jogo quando traz dois nomes; "(1X2)" é o nome do mercado e era
+    // lido como um jogo "1 x 2", que não existe.
+    const parenteses = /\s*\(([^()]+)\)\s*$/.exec(parte);
+    const dica = parenteses && /[a-z]{2}.*\s(?:x|vs\.?|-)\s.*[a-z]{2}/i.test(parenteses[1]) ? parenteses[1] : null;
+    const texto = parenteses ? parte.slice(0, parenteses.index) : parte;
 
-    const posicao = ligar(texto, i, dica?.[1] ?? null);
+    const posicao = ligar(texto, i, dica);
     if (posicao === null) {
       return { jogo: '?', posicao, resultado: undecided('COMBINADA_NAO_SEPARADA', `"${texto}" não se liga a um jogo só`) };
     }

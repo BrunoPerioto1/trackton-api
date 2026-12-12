@@ -32,6 +32,10 @@ describe('formatos das casas', () => {
     ['Wrexham (-0,5) - Handicap de gols', 'Wrexham -0.5 - Handicap'],
     ['Total de Faltas - Mais de 21,5 - Turbinada', 'Mais de 21.5 - Total de faltas'],
     ['Total (mais/menos) Chutes Wrexham - Mais de 6,5 - Turbinada', 'Wrexham mais de 6.5 - Total de chutes'],
+    // Resposta antes, rótulo entre parênteses (tips de 2026-12-12 que caíram em "Na mão").
+    ['Sim (Ambas marcam)', 'Sim - Ambas marcam'],
+    ['Não (Ambas marcam)', 'Não - Ambas marcam'],
+    ['Norwich · Sim (Marca nos dois tempos)', 'Sim - Norwich marca em ambos os tempos'],
   ])('%s = %s', (casa, canonico) => {
     const lida = cond(casa);
     expect(Array.isArray(lida)).toBe(true);

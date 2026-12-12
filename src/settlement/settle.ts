@@ -16,7 +16,9 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // v7: linha asiatica de quarto (meio ganho/perdido), handicap e 1X2 de escanteios,
 // gols de jogador, resultado e ambas marcam.
 // v8: basquete (vencedor, total, handicap, total do time e props de jogador).
-export const ENGINE_VERSION = '2026-12-08-handicap-v9';
+// v10: "Sim (Ambas marcam)" (resposta antes, rotulo entre parenteses) e
+// "(1X2)" no fim da multipla deixa de ser lido como o jogo da perna.
+export const ENGINE_VERSION = '2026-12-12-parenteses-v10';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é
