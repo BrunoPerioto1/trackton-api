@@ -1,5 +1,5 @@
 export type Capability = 'SCORE_FULL_TIME' | 'SCORE_PERIODS' | 'TEAM_STATS' | 'INCIDENTS' | 'PLAYER_STATS' | 'QUALIFICATION' | 'SPORT_SPECIFIC_STATS';
-// FULL_GAME: jogo inteiro com prorrogação (basquete). REGULATION é o tempo normal.
+// FULL_GAME: jogo inteiro com prorrogação (basquete, hóquei, handebol) ou sets (vôlei). REGULATION é o tempo normal.
 export type Scope = 'REGULATION' | 'FIRST_HALF' | 'SECOND_HALF' | 'FULL_GAME';
 export type Side = 'HOME' | 'AWAY';
 export type Pick = Side | 'DRAW' | 'NONE';
@@ -38,6 +38,8 @@ export interface Facts {
   // O placar principal (score) é o do jogo inteiro, com scoreScope FULL_GAME.
   regulation?: FinalScore;
   overtime?: boolean;
+  // Hóquei/handebol: decidido nos pênaltis. No hóquei o score já traz +1 pro vencedor.
+  shootout?: boolean;
 }
 export interface SettlementContext extends Facts {
   sport: string | null;

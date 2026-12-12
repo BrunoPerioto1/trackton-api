@@ -93,14 +93,85 @@ def _basketball_score(h: dict, a: dict) -> dict | None:
     return {'home': total[0], 'away': total[1], 'facts': facts}
 
 
+HOQUEI = {'ice hockey', 'hockey'}
+
+
+def _goals_score(h: dict, a: dict, hoquei: bool) -> dict | None:
+    """Hóquei (3 períodos) e handebol (2 tempos): placar do jogo inteiro, ou None.
+
+    Mesmo formato do basquete: `normaltime` é o tempo regulamentar, `overtime`
+    a prorrogação (ausente quando não houve), `penalties` os gols da disputa de
+    pênaltis/7 metros e `current` o placar final. Regulamentar conferido contra
+    a soma dos períodos; sem `normaltime`, vale a soma.
+
+    O placar gravado é o das casas no "(c/ prorrog.)": regulamentar mais
+    prorrogação e, no hóquei, +1 pro vencedor dos pênaltis (é assim que a NHL
+    e as casas contam). Conferido em 2026-12-12 na NHL: `penalties` vem 1x0 (só
+    o gol extra) e o `current` já soma ele. Liga que grave os gols da disputa
+    em `penalties` sem somar no `current` também passa; outro valor = sem placar.
+    No handebol os 7 metros não entram e `shootout` avisa o motor.
+    """
+    n = 3 if hoquei else 2
+    periodos = [(count(h.get(f'period{i}')), count(a.get(f'period{i}'))) for i in range(1, n + 1)]
+    soma = (sum(p[0] for p in periodos), sum(p[1] for p in periodos)) \
+        if all(None not in p for p in periodos) else None
+    reg = (count(h.get('normaltime')), count(a.get('normaltime')))
+    if None in reg:
+        reg = soma
+    elif soma is not None and soma != reg:
+        return None
+    if reg is None:
+        return None
+    ot = (count(h.get('overtime')), count(a.get('overtime')))
+    if ot == (None, None):
+        ot = (0, 0)
+    if None in ot:
+        return None
+    base = (reg[0] + ot[0], reg[1] + ot[1])
+    pen = (count(h.get('penalties')), count(a.get('penalties')))
+    shootout = pen != (None, None)
+    total = base
+    if shootout:
+        if None in pen or pen[0] == pen[1] or base[0] != base[1]:
+            return None
+        if hoquei:
+            total = (base[0] + 1, base[1]) if pen[0] > pen[1] else (base[0], base[1] + 1)
+    current = (count(h.get('current')), count(a.get('current')))
+    if current not in {base, total}:
+        return None
+    facts = {'regulation': {'home': reg[0], 'away': reg[1]}, 'overtime': ot != (0, 0), 'shootout': shootout}
+    return {'home': total[0], 'away': total[1], 'facts': facts}
+
+
+def _volleyball_score(h: dict, a: dict) -> dict | None:
+    """Vôlei: sets vencidos (`current`), conferidos contra os pontos de cada set
+    (period1..5) quando vierem. Melhor de 5 ou de 3: o vencedor tem 3 ou 2."""
+    sets = (count(h.get('current')), count(a.get('current')))
+    if None in sets or sets[0] == sets[1] or max(sets) not in (2, 3):
+        return None
+    pontos = [(count(h.get(f'period{i}')), count(a.get(f'period{i}'))) for i in range(1, 6)]
+    jogados = [p for p in pontos if p != (None, None)]
+    if jogados:
+        if any(None in p or p[0] == p[1] for p in jogados) or pontos[:len(jogados)] != jogados:
+            return None
+        if (sum(p[0] > p[1] for p in jogados), sum(p[1] > p[0] for p in jogados)) != sets:
+            return None
+    return {'home': sets[0], 'away': sets[1], 'facts': {}}
+
+
 def normalize_event(event: dict) -> dict | None:
     status = str(block(event.get('status')).get('type', '')).lower()
     if status not in {'finished', 'canceled', 'postponed'}:
         return None
     sport = block(block(block(event.get('tournament')).get('category')).get('sport')).get('name')
-    if isinstance(sport, str) and sport.lower() == 'basketball':
-        placar = _basketball_score(block(event.get('homeScore')), block(event.get('awayScore'))) \
-            if status == 'finished' else None
+    nome = sport.lower() if isinstance(sport, str) else ''
+    if nome in {'basketball', 'handball', 'volleyball'} | HOQUEI:
+        h, a = block(event.get('homeScore')), block(event.get('awayScore'))
+        placar = None
+        if status == 'finished':
+            placar = _basketball_score(h, a) if nome == 'basketball' \
+                else _volleyball_score(h, a) if nome == 'volleyball' \
+                else _goals_score(h, a, nome in HOQUEI)
         return {
             'home': placar['home'] if placar else None,
             'away': placar['away'] if placar else None,

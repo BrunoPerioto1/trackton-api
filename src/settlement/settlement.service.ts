@@ -6,6 +6,7 @@ import { BetId } from '../db_types/Bet';
 import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { settleBet } from './settle';
 import { isBasketball } from './basketball';
+import { outroEsporte } from './outros-esportes';
 import { decodeFacts } from './event-facts';
 import { normalize } from './market-parser';
 import { splitConfronto } from '../bet/event-matching';
@@ -32,7 +33,11 @@ function contexto(
             // do jogo inteiro. "Vários" da aposta cede ao esporte da perna.
             eventSport != null && isBasketball(eventSport) && (sport == null || isBasketball(sport) || normalize(sport) === 'varios')
             ? 'basketball'
-            : null,
+            : // Hóquei, handebol e vôlei: mesma regra, esporte pelo evento do provider.
+              outroEsporte(eventSport) != null &&
+                (sport == null || outroEsporte(sport) === outroEsporte(eventSport) || normalize(sport) === 'varios')
+              ? outroEsporte(eventSport)
+              : null,
     scoreScope:
       scoreScope == null || scoreScope === 'REGULATION'
         ? 'REGULATION'
