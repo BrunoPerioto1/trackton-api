@@ -2,8 +2,9 @@ import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { parseMarket } from './market-conditions';
 import { MARKET_REGISTRY } from './market-registry';
 import { isBasketball, settleBasketball } from './basketball';
+import { evaluateOutroEsporte, outroEsporte, parseOutroEsporte } from './outros-esportes';
 import { normalize } from './market-parser';
-import { Condition, FinalScore, Reason, SettlementContext, Teams } from './settlement.types';
+import { Condition, FinalScore, ParseResult, Reason, SettlementContext, Teams } from './settlement.types';
 export type { FinalScore } from './settlement.types';
 export type SettlementReason = Reason;
 export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | null; explanation: string }
@@ -18,16 +19,18 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // v8: basquete (vencedor, total, handicap, total do time e props de jogador).
 // v10: "Sim (Ambas marcam)" (resposta antes, rotulo entre parenteses) e
 // "(1X2)" no fim da multipla deixa de ser lido como o jogo da perna.
-export const ENGINE_VERSION = '2026-12-12-parenteses-v10';
+// v11: hóquei e handebol (total de gols do jogo e do time) e vôlei (handicap,
+// vencedor e total de sets), que caíam todos em ESPORTE_FORA_ESCOPO.
+export const ENGINE_VERSION = '2026-12-12-hoquei-handebol-volei-v11';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é
 // ignorada sempre, porque pode estar partida no meio ("Total de cartões" pode
 // ter sido "Total de cartões 1ºT"). Só entram pernas "seleção - rótulo"
 // completas, lidas uma a uma pelo mesmo parser das apostas simples.
-function pernasAntesDoCorte(market: string, teams: Teams): Condition[] {
+function pernasAntesDoCorte(market: string, teams: Teams, ler: (m: string, t: Teams) => ParseResult): Condition[] {
   const partes = market.split(/\s+\/\s+/).slice(0, -1).filter(p => /\s[-–—]\s/.test(p));
-  return partes.flatMap(p => { const r = parseMarket(p, teams); return r.ok ? r.conditions : []; });
+  return partes.flatMap(p => { const r = ler(p, teams); return r.ok ? r.conditions : []; });
 }
 // Callers antigos declaram implicitamente futebol/tempo normal. Produção
 // fornece sempre contexto explícito lido do banco, sem esse default.
@@ -39,14 +42,17 @@ export function settleBet(market: string, teams: Teams, score: FinalScore | null
     if (eventStatus!=='finished') return undecided('JOGO_NAO_FINALIZADO',`status "${eventStatus}"`);
     return settleBasketball(market,teams,{...context,score,teams});
   }
-  if (!['football','futebol','soccer'].includes(normalize(context.sport??''))) return undecided('ESPORTE_FORA_ESCOPO','esporte sem avaliador específico ou não identificado');
+  // Hóquei, handebol e vôlei: parser e avaliador próprios, mesma junção das pernas.
+  const outro=outroEsporte(context.sport);
+  if (!outro && !['football','futebol','soccer'].includes(normalize(context.sport??''))) return undecided('ESPORTE_FORA_ESCOPO','esporte sem avaliador específico ou não identificado');
   if (eventStatus==null) return undecided('SEM_PLACAR','estado do evento não coletado');
   if (eventStatus!=='finished') return undecided('JOGO_NAO_FINALIZADO',`status "${eventStatus}"`);
-  const avaliar=(conditions: Condition[])=>conditions.map(c=>MARKET_REGISTRY.find(d=>d.normalizedMarket===c.normalizedMarket)!.evaluator(c,{...context,score,teams}));
-  const parsed=parseMarket(market,teams);
+  const avaliar=(conditions: Condition[])=>conditions.map(c=>outro ? evaluateOutroEsporte(c,{...context,score,teams}) : MARKET_REGISTRY.find(d=>d.normalizedMarket===c.normalizedMarket)!.evaluator(c,{...context,score,teams}));
+  const ler=(m: string, t: Teams)=>outro ? parseOutroEsporte(m,t,outro) : parseMarket(m,t);
+  const parsed=ler(market,teams);
   if (!parsed.ok) {
     if (parsed.reason==='MERCADO_TRUNCADO') {
-      const perdidas=avaliar(pernasAntesDoCorte(market,teams)).filter(o=>o.outcome==='LOST');
+      const perdidas=avaliar(pernasAntesDoCorte(market,teams,ler)).filter(o=>o.outcome==='LOST');
       if (perdidas.length) return {resultId:ResultIdEnum.LOST,reason:null,explanation:`${perdidas.map(o=>o.text).join('; ')}; texto cortado pelo canal, mas uma perna completa já perdeu`};
     }
     return undecided(parsed.reason,parsed.detail);

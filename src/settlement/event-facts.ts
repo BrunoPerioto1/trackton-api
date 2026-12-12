@@ -19,5 +19,6 @@ export function decodeFacts(raw: unknown): Facts {
   if (raw.qualified==='HOME' || raw.qualified==='AWAY') facts.qualified=raw.qualified;
   if (object(raw.regulation) && validScore(raw.regulation as unknown as {home:number;away:number})) facts.regulation={home:raw.regulation.home as number,away:raw.regulation.away as number};
   if (typeof raw.overtime==='boolean') facts.overtime=raw.overtime;
+  if (typeof raw.shootout==='boolean') facts.shootout=raw.shootout;
   return facts;
 }

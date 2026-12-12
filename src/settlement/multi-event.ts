@@ -22,6 +22,7 @@ import { labels, normalize } from './market-parser';
 import { LIMITE_DO_CANAL, parseMarket } from './market-conditions';
 import { settleBet, Settlement } from './settle';
 import { isBasketball, parseBasketball } from './basketball';
+import { outroEsporte, parseOutroEsporte } from './outros-esportes';
 import { Condition, FinalScore, Reason, SettlementContext, Teams } from './settlement.types';
 
 /** Um jogo da múltipla com placar coletado, na posição de bet_events. */
@@ -186,7 +187,8 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
     // lido como um jogo "1 x 2", que não existe.
     const parenteses = /\s*\(([^()]+)\)\s*$/.exec(parte);
     const dica = parenteses && /[a-z]{2}.*\s(?:x|vs\.?|-)\s.*[a-z]{2}/i.test(parenteses[1]) ? parenteses[1] : null;
-    const texto = parenteses ? parte.slice(0, parenteses.index) : parte;
+    // "(c/ prorrog.)" é parte do mercado (hóquei, basquete): fica no texto.
+    const texto = parenteses && !/prorrog/i.test(parenteses[1]) ? parte.slice(0, parenteses.index) : parte;
 
     const posicao = ligar(texto, i, dica);
     if (posicao === null) {
@@ -202,7 +204,8 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
   // Perna de basquete se liga pelo parser do basquete: props e "Pontos totais"
   // não são lidos pelo do futebol.
   function ler(texto: string, t: Teams, k: number) {
-    return isBasketball(jogos[k].leg?.context.sport) ? parseBasketball(texto, t) : parseMarket(texto, t);
+    const sport = jogos[k].leg?.context.sport, outro = outroEsporte(sport);
+    return isBasketball(sport) ? parseBasketball(texto, t) : outro ? parseOutroEsporte(texto, t, outro) : parseMarket(texto, t);
   }
   function ligar(texto: string, i: number, dica: string | null): number | null {
     if (dica) {

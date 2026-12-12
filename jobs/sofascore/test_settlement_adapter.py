@@ -546,3 +546,103 @@ class BasketballTests(unittest.TestCase):
         r = normalize_basketball_lineups(payload, 4)
         self.assertIn({'scope': 'FULL_GAME', 'name': 'OG Anunoby', 'participantId': '9', 'played': False,
                        'metric': 'played', 'value': 0}, r['items'])
+
+
+def periodos(pontos, overtime=None, penalties=None, normaltime=True):
+    """Placar no formato do SofaScore: periodN, normaltime, overtime, penalties e current."""
+    s = {f'period{i}': p for i, p in enumerate(pontos, 1)}
+    if normaltime:
+        s['normaltime'] = sum(pontos)
+    if overtime is not None:
+        s['overtime'] = overtime
+    if penalties is not None:
+        s['penalties'] = penalties
+    s['current'] = sum(pontos) + (overtime or 0)
+    return s
+
+
+class HockeyHandballVolleyballTests(unittest.TestCase):
+    # Formato do SofaScore (current, normaltime, periodN, overtime, penalties),
+    # o mesmo do basquete. Os test_real_* copiam payloads conferidos em 2026-12-12.
+    def test_real_hoquei_nos_penaltis(self):
+        # NYI x COL (16550924): na NHL `penalties` e' so' o gol extra (0/1) e o current ja' soma ele.
+        r = normalize_event(event(
+            {'current': 1, 'display': 1, 'period1': 0, 'period2': 1, 'period3': 0, 'normaltime': 1, 'overtime': 0, 'penalties': 0},
+            {'current': 2, 'display': 2, 'period1': 0, 'period2': 1, 'period3': 0, 'normaltime': 1, 'overtime': 0, 'penalties': 1},
+            'Hockey'))
+        self.assertEqual((r['home'], r['away']), (1, 2))
+        self.assertEqual(r['facts'], {'regulation': {'home': 1, 'away': 1}, 'overtime': False, 'shootout': True})
+
+    def test_real_hoquei_prorrogacao_e_tempo_normal(self):
+        # PIT x SJS (16550917, AET) e SJS x LAK (16550950).
+        r = normalize_event(event(
+            {'current': 3, 'display': 3, 'period1': 1, 'period2': 0, 'period3': 1, 'normaltime': 2, 'overtime': 1},
+            {'current': 2, 'display': 2, 'period1': 1, 'period2': 1, 'period3': 0, 'normaltime': 2, 'overtime': 0}, 'Hockey'))
+        self.assertEqual((r['home'], r['away'], r['facts']['overtime']), (3, 2, True))
+        r = normalize_event(event(
+            {'current': 5, 'display': 5, 'period1': 1, 'period2': 2, 'period3': 2, 'normaltime': 5},
+            {'current': 2, 'display': 2, 'period1': 1, 'period2': 1, 'period3': 0, 'normaltime': 2}, 'Hockey'))
+        self.assertEqual((r['home'], r['away'], r['facts']['overtime']), (5, 2, False))
+
+    def test_real_handebol_e_volei(self):
+        # SKKP Handball Brno x HCB Karviná (16499428) e Al Ahly x VC Zhetysu (17238533).
+        r = normalize_event(event({'current': 28, 'display': 28, 'period1': 12, 'period2': 16, 'normaltime': 28},
+                                  {'current': 30, 'display': 30, 'period1': 15, 'period2': 15, 'normaltime': 30}, 'Handball'))
+        self.assertEqual((r['home'], r['away'], r['facts']['regulation']), (28, 30, {'home': 28, 'away': 30}))
+        r = normalize_event(event({'current': 1, 'display': 1, 'period1': 19, 'period2': 19, 'period3': 25, 'period4': 18, 'normaltime': 1},
+                                  {'current': 3, 'display': 3, 'period1': 25, 'period2': 25, 'period3': 18, 'period4': 25, 'normaltime': 3},
+                                  'Volleyball'))
+        self.assertEqual((r['home'], r['away'], r['score_scope']), (1, 3, 'FULL_GAME'))
+
+    def test_hoquei_com_prorrogacao(self):
+        # San Jose Sharks 3 x 2 Los Angeles Kings: 2x2 nos 60 min, gol na prorrogacao.
+        r = normalize_event(event(periodos([1, 0, 1], overtime=1), periodos([0, 2, 0], overtime=0), 'Ice Hockey'))
+        self.assertEqual((r['home'], r['away'], r['score_scope']), (3, 2, 'FULL_GAME'))
+        self.assertEqual(r['facts'], {'regulation': {'home': 2, 'away': 2}, 'overtime': True, 'shootout': False})
+
+    def test_hoquei_nos_penaltis_soma_um_ao_vencedor(self):
+        # Com ou sem o gol dos penaltis no current: o placar gravado e' a regra das casas.
+        for extra in (0, 1):
+            casa = periodos([1, 1, 0], overtime=0, penalties=2); casa['current'] += extra
+            r = normalize_event(event(casa, periodos([0, 1, 1], overtime=0, penalties=1), 'Hockey'))
+            self.assertEqual((r['home'], r['away']), (3, 2))
+            self.assertTrue(r['facts']['shootout'])
+            self.assertEqual(r['facts']['regulation'], {'home': 2, 'away': 2})
+
+    def test_hoquei_sem_normaltime_usa_os_periodos(self):
+        r = normalize_event(event(periodos([2, 1, 0], normaltime=False), periodos([0, 0, 1], normaltime=False), 'Ice Hockey'))
+        self.assertEqual((r['home'], r['away']), (3, 1))
+        self.assertFalse(r['facts']['overtime'])
+
+    def test_placar_de_gols_que_nao_fecha_fica_sem_placar(self):
+        torto = periodos([1, 1, 1]); torto['normaltime'] = 4
+        self.assertEqual(normalize_event(event(torto, periodos([0, 0, 0]), 'Ice Hockey'))['score_scope'], 'UNKNOWN')
+        current = periodos([1, 1, 1]); current['current'] = 5
+        self.assertIsNone(normalize_event(event(current, periodos([0, 0, 0]), 'Ice Hockey'))['home'])
+        empate = periodos([1, 1, 0], overtime=0, penalties=1)
+        self.assertIsNone(normalize_event(event(empate, periodos([1, 1, 0], overtime=0, penalties=1), 'Ice Hockey'))['home'])
+        self.assertIsNone(normalize_event(event(periodos([2, 1]), periodos([1, 1]), 'Ice Hockey', 'canceled'))['home'])
+
+    def test_handebol(self):
+        # Skkp Handball Brno 30 x 29 HCB Karvina.
+        r = normalize_event(event(periodos([14, 16]), periodos([15, 14]), 'Handball'))
+        self.assertEqual((r['home'], r['away'], r['score_scope']), (30, 29, 'FULL_GAME'))
+        self.assertEqual(r['facts']['regulation'], {'home': 30, 'away': 29})
+        # 7 metros: sem o +1 do hoquei; o motor deixa o "com prorrogacao" pra conferencia.
+        r = normalize_event(event(periodos([15, 15], overtime=5, penalties=4), periodos([16, 14], overtime=5, penalties=3), 'Handball'))
+        self.assertEqual((r['home'], r['away']), (35, 35))
+        self.assertTrue(r['facts']['shootout'])
+
+    def test_volei_grava_sets_vencidos(self):
+        # Al Ahly (F) 1 x 3 Zhetysu (F).
+        casa = {'current': 1, 'period1': 25, 'period2': 20, 'period3': 22, 'period4': 19}
+        fora = {'current': 3, 'period1': 21, 'period2': 25, 'period3': 25, 'period4': 25}
+        r = normalize_event(event(casa, fora, 'Volleyball'))
+        self.assertEqual((r['home'], r['away'], r['score_scope'], r['facts']), (1, 3, 'FULL_GAME', {}))
+
+    def test_volei_que_nao_fecha_fica_sem_placar(self):
+        casa = {'current': 2, 'period1': 25, 'period2': 20, 'period3': 22, 'period4': 19}
+        fora = {'current': 3, 'period1': 21, 'period2': 25, 'period3': 25, 'period4': 25}
+        self.assertIsNone(normalize_event(event(casa, fora, 'Volleyball'))['home'])  # sets nao batem
+        self.assertIsNone(normalize_event(event({'current': 2}, {'current': 2}, 'Volleyball'))['home'])
+        self.assertEqual(normalize_event(event({'current': 3}, {'current': 0}, 'Volleyball'))['home'], 3)
