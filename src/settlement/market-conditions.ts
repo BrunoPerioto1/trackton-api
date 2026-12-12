@@ -262,6 +262,14 @@ function formatoDaPerna(perna: string, teams: Teams): string {
     .replace(/\bgols mais\/menos\b/, 'total de gols')
     // "Vigor Lamezia - Empate anula a aposta", "Villarreal - Empate devolve aposta".
     .replace(/ - empate (?:anula|devolve)(?: a)? aposta$/, ' - empate anula');
+  // Resposta antes e rotulo entre parenteses: "Sim (Ambas marcam)",
+  // "Galatasaray · Sim (Marca nos dois tempos)". Vira "rotulo - resposta", com
+  // o time (quando vem) na frente do rotulo.
+  const entreParenteses = /^(?:(.+?) · )?(sim|nao) \(([^()]+)\)$/.exec(p);
+  if (entreParenteses) {
+    const [, time, resposta, rotulo] = entreParenteses;
+    p = `${time ? `${time} ` : ''}${rotulo.replace(/\bnos dois tempos\b/, 'em ambos os tempos')} - ${resposta}`;
+  }
   // "Total (mais/menos) Chutes a Gol Frosinone - Mais de 3,5": o time no meio do rotulo.
   const totalDoTime = new RegExp(`^total (?:\\(mais/menos\\) )?(chutes a gol|chutes|escanteios|cartoes|faltas) (.+?) - ((?:mais|menos) de \\d+(?:[.,]\\d+)?)$`).exec(p);
   if (totalDoTime) p = `${totalDoTime[2]} ${totalDoTime[3]} - total de ${totalDoTime[1]}`;

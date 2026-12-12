@@ -83,6 +83,14 @@ describe('multipla com o rotulo so na ultima selecao', () => {
     expect(settleMultiEvent(game, 'Sim / Sim - Ambas marcam', [leg(0, 'Chelsea', 'Liverpool', 1, 1), leg(1, 'AZ Alkmaar', 'PSV', 2, 1)]).resultId).toBe(WON);
     expect(settleMultiEvent(game, 'Sim / Sim - Ambas marcam', [leg(0, 'Chelsea', 'Liverpool', 1, 0), leg(1, 'AZ Alkmaar', 'PSV', 2, 1)]).resultId).toBe(LOST);
   });
+  // "(1X2)" é o nome do mercado, não o jogo entre parênteses: antes o bot
+  // procurava um jogo "1 x 2" e mandava a múltipla pra conferir na mão.
+  it('Juventus / Milan - Resultado final (1X2)', () => {
+    const market = 'H. Beer Sheva x Juventus / AC Milan x Sunderland · Juventus / Milan - Resultado final (1X2)';
+    const legs = (milanHome: number) => [leg(0, 'Hapoel Beer Sheva', 'Juventus', 0, 2), leg(1, 'AC Milan', 'Sunderland', milanHome, 1)];
+    expect(settleMultiEvent('Múltipla (2 jogos)', market, legs(2)).resultId).toBe(WON);
+    expect(settleMultiEvent('Múltipla (2 jogos)', market, legs(1)).resultId).toBe(LOST);
+  });
 });
 
 describe('handicap europeu e de cartões', () => {
