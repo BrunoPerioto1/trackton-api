@@ -31,7 +31,7 @@ describe('links após os botões', () => {
 });
 import {
   extractGameFromText, extractHouseFromText, extractLimitFromText, extractMarketFromText,
-  extractOddFromText, extractPercent, extractSportFromText,
+  extractOddFromText, extractPercent, extractSportFromText, isAvisoMessage, parseBetLocal,
 } from './tip-extractors.util';
 
 const stake = [
@@ -82,7 +82,7 @@ describe('compactTipText', () => {
     expect(withBank).toContain('🔗 Abrir na Stake · 🏷 2,50 · +2,69% · 🎯 R$ 107,60 · 💰 R$ 161,40');
     expect(links.map(at)).toEqual(['🔗 Abrir na Cloudbet', '🔗 Abrir na Stake']);
     expect(r.text).not.toContain('Odd justa');
-    expect(r.text).toContain('\n2.60 · +3,24% · justa 2.153\n');
+    expect(r.text).toContain('\n🏷 2.60 · +3,24% · justa 2.153\n');
     expect(extractOddFromText(r.text)).toBe(2.6);
     expect(extractPercent(r.text)).toBe(3.24);
   });
@@ -137,15 +137,52 @@ describe('compactTipText', () => {
     expect(extractLimitFromText(r.text)).toBeNull();
   });
 
-  it('SOBRECARGA: mexe só depois das 5 linhas posicionais', () => {
+  it('SOBRECARGA sem emoji vira o formato com emoji', () => {
     const t = ['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5', '1.84',
       'Limite da aposta: R$??,00', '4,70%', 'R$470,00', 'Não', '', 'ADM: victylty', '30/11/2026 22h00', 'NBA', '',
       'https://cloudbet.cloud/go/x', '', '1,81 stake https://stake.com/y', '', 'Odd justa: 1.589', '',
       '📊 Odd mudou? Clique AQUI e calcule quanto vale.'].join('\n');
     const r = compactTipText(t, undefined);
-    expect(r.text).toBe(['SOBRECARGA', '', 'Cloudbet', 'MIL Bucks x SA Spurs', 'Basquete', 'Burries menos de 3.5',
-      '1.84 · +4,70% · justa 1.589', '', '30/11/2026 22h00', 'NBA', '', '🔗 Abrir na Cloudbet', '', '1,81 stake 🔗 Abrir na Stake'].join('\n'));
+    expect(r.text).toBe(['SOBRECARGA', '', '🏠 Cloudbet', '🆚 MIL Bucks x SA Spurs', '⚽️ Basquete', '📌 Burries menos de 3.5',
+      '🏷 1.84 · +4,70% · justa 1.589', '', '🔗 Abrir na Cloudbet', '', '1,81 stake 🔗 Abrir na Stake'].join('\n'));
     for (const f of [extractHouseFromText, extractGameFromText, extractSportFromText, extractMarketFromText, extractOddFromText, extractPercent])
       expect(f(r.text)).toEqual(f(t));
+    expect(isAvisoMessage(r.text)).toBe(true);
+    // Cabeçalho sempre em negrito, mesmo quando o canal não manda.
+    const bold = (r.entities ?? []).filter((e) => e.type === 'bold');
+    expect(bold.map((e) => r.text.slice(e.offset, e.offset + e.length))).toEqual(['SOBRECARGA']);
+  });
+
+  it('SOBRECARGA: links do canal andam junto e o negrito não duplica', () => {
+    const t = ['SOBRECARGA', '', 'Stake.com', 'A x B', 'Vôlei', 'Over', '6.59', '0,52%', '12/12/2026 18h30', 'LigaPro', '',
+      'https://stake.com/x', '', '🧬 CLONES DA Stake'].join('\n');
+    const clones = t.indexOf('🧬');
+    const r = compactTipText(t, [
+      { type: 'bold', offset: 0, length: 10 },
+      { type: 'text_link', offset: clones, length: '🧬 CLONES DA Stake'.length, url: 'https://clones' },
+    ]);
+    expect(r.text).toBe(['SOBRECARGA', '', '🏠 Stake', '🆚 A x B', '⚽️ Vôlei', '📌 Over', '🏷 6.59 · +0,52%', '',
+      '🔗 Abrir na Stake', '', '🧬 CLONES DA Stake'].join('\n'));
+    const at = (e: { offset: number; length: number }) => r.text.slice(e.offset, e.offset + e.length);
+    expect((r.entities ?? []).map(at)).toEqual(['SOBRECARGA', '🔗 Abrir na Stake', '🧬 CLONES DA Stake']);
+    expect(parseBetLocal(r.text)).toEqual({ game: 'A x B', sport: 'Vôlei', market: 'Over', odd: 6.59 });
+  });
+
+  it('tip com emoji e nota "Sobrecarga:" no corpo é enxugada como as outras', () => {
+    const t = ['🏠 99play', '🆚 Washington Wizards x Charlotte Hornets', '⚽️ Basquete', '📌 Hornets menos de 107,5',
+      '🏷 2.15', '🚦 Limite da aposta: US$174,02 (R$999,00)', '🛑 1,41%', '💰 US$14,63 (R$84,00)', '🆓 Não',
+      '👨‍💻 ADM: FishBot', '📆 12/12/2026 21h10', '🏆 NBA', '', 'https://99play.me/sports?x', '',
+      'Sobrecarga: esta aposta já tem 0,57%; a regra agora é 1,41%. Esta aporta 0,84%.',
+      '• 0,57% · 99play @2.10 · 12/12 12h29', '', 'Odd justa: 2.019', '',
+      '📊 Odd mudou? Clique AQUI e calcule quanto vale.'].join('\n');
+    expect(compactTipText(t, undefined).text).toBe(['🏠 99play', '🆚 Washington Wizards x Charlotte Hornets',
+      '⚽️ Basquete', '📌 Hornets menos de 107,5', '🏷 2.15 · +1,41% · justa 2.019', '🚦 Limite: R$999,00', '',
+      '🔗 Abrir na 99play', '', 'Sobrecarga: esta aposta já tem 0,57%; a regra agora é 1,41%. Esta aporta 0,84%.',
+      '• 0,57% · 99play @2.10 · 12/12 12h29'].join('\n'));
+  });
+
+  it('AVISO de comunicado (sem odd) não ganha emoji', () => {
+    const t = ['AVISO', '', 'Retomando duplas', 'Linha dois', 'Linha três', 'Linha quatro', 'Linha cinco'].join('\n');
+    expect(compactTipText(t, undefined).text).not.toMatch(/🏠|🆚|🏷/u);
   });
 });

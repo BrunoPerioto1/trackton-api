@@ -132,12 +132,74 @@ const DROP_LINES: RegExp[] = [
   /^\s*Limite padrão cadastrado:/i, // repete o 🚦 do grupo
 ];
 
+// Cabeçalho do template sem emoji: a linha é só "SOBRECARGA"/"AVISO". A
+// palavra solta no corpo ("Sobrecarga: esta aposta já tem…") não conta.
+const AVISO_HEADER = /^[^\p{L}\p{N}\n]*(SOBRECARGA|AVISO)[^\p{L}\p{N}\n]*$/iu;
+const AVISO_LABELS = ['🏠 ', '🆚 ', '⚽️ ', '📌 ', '🏷 '];
+const DATE_LINE = /^\s*\d{1,2}\/\d{1,2}\/\d{4}\b/;
+
+/**
+ * SOBRECARGA/AVISO chega do canal sem emoji, campo por linha (casa, jogo,
+ * esporte, mercado, odd, …, data, liga). Põe os rótulos do formato normal
+ * (🏠 🆚 ⚽️ 📌 🏷, 📆 e 🏆 na data/liga pra caírem no corte) e o cabeçalho
+ * em negrito. Comunicado sem odd na 5ª linha não é tip: null.
+ */
+function avisoToEmoji<E extends PositionedEntity & { type: string }>(
+  text: string,
+  entities: E[] | undefined,
+): { text: string; entities: E[] } | null {
+  const lines = text.split('\n');
+  const marker = lines.findIndex((l) => AVISO_HEADER.test(l));
+  if (marker === -1) return null;
+  const prefix: string[] = lines.map(() => '');
+  let field = 0;
+  let i = marker + 1;
+  for (; i < lines.length && field < AVISO_LABELS.length; i++) {
+    if (lines[i].trim()) prefix[i] = AVISO_LABELS[field++];
+  }
+  const oddLine = lines[i - 1]?.trim() ?? '';
+  if (field < AVISO_LABELS.length || !(Number(oddLine.match(/^[\d.,]+/)?.[0]?.replace(',', '.')) > 1)) return null;
+  const date = lines.findIndex((l, j) => j >= i && DATE_LINE.test(l));
+  if (date !== -1) {
+    prefix[date] = '📆 ';
+    const league = lines[date + 1];
+    if (league?.trim() && !URL_ANY.test(league)) prefix[date + 1] = '🏆 ';
+  }
+
+  // Prefixo no começo da linha: tudo dali pra frente anda o que entrou antes.
+  const shiftAt: number[] = [];
+  let pos = 0;
+  const out = lines.map((l, j) => {
+    shiftAt.push(pos);
+    pos += l.length + 1;
+    return prefix[j] + (prefix[j] ? l.trim() : l);
+  });
+  const lineOf = (offset: number) => {
+    let j = 0;
+    while (j + 1 < shiftAt.length && shiftAt[j + 1] <= offset) j++;
+    return j;
+  };
+  const before = (j: number) => prefix.slice(0, j + 1).reduce((n, p) => n + p.length, 0);
+  // Linha rotulada sofreu trim: entidade nela não tem mais onde cair.
+  const moved = (entities ?? [])
+    .filter((e) => !prefix[lineOf(e.offset)])
+    .map((e) => ({ ...e, offset: e.offset + before(lineOf(e.offset)) }));
+  const headerStart = shiftAt[marker] + before(marker) + (lines[marker].length - lines[marker].trimStart().length);
+  const header = lines[marker].trim();
+  if (!moved.some((e) => e.type === 'bold' && e.offset === headerStart))
+    moved.push({ type: 'bold', offset: headerStart, length: header.length } as E);
+  moved.sort((a, b) => a.offset - b.offset);
+  return { text: out.join('\n'), entities: moved };
+}
+
 /**
  * Enxuga a cópia da tip que vai pro usuário. Mantém intactas as linhas que o
  * Planilhar/Editar releem (🏠 🆚 ⚽ 📌 🏷 🚦 com valor); junta % e odd justa
  * na linha da odd, troca URL crua por "🔗 Abrir na casa" e corta o resto.
- * SOBRECARGA/AVISO é posicional: passa sem mexer. Entidades das linhas que
- * ficaram iguais são realinhadas; as das linhas mexidas/cortadas somem.
+ * SOBRECARGA/AVISO sem emoji ganha os rótulos antes (avisoToEmoji); o
+ * comunicado sem odd passa sem mexer nas 5 linhas depois do cabeçalho.
+ * Entidades das linhas que ficaram iguais são realinhadas; as das linhas
+ * mexidas/cortadas somem.
  */
 export function compactTipText<E extends PositionedEntity & { type: string; url?: string }>(
   text: string,
@@ -145,8 +207,13 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   // Banca do usuário: com ela a linha de outra casa ganha 🎯 stake e 💰 lucro.
   bankroll?: number | null,
 ): { text: string; entities: E[] | undefined } {
-  const aviso = /\b(SOBRECARGA|AVISO)\b/i.test(text);
-  if (!aviso && !/🏷/.test(text)) return { text, entities };
+  const hasTag = /🏷/u.test(text);
+  const aviso = !hasTag && text.split('\n').some((l) => AVISO_HEADER.test(l));
+  if (aviso) {
+    const labeled = avisoToEmoji(text, entities);
+    if (labeled) return compactTipText(labeled.text, labeled.entities, bankroll);
+  }
+  if (!aviso && !hasTag) return { text, entities };
 
   const lines = text.split('\n');
   // SOBRECARGA/AVISO é lido pela posição: marcador + 5 linhas não vazias
