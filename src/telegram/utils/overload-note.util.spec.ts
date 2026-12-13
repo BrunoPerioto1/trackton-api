@@ -1,4 +1,4 @@
-import { overloadSummaryLine, parseOverloadNote } from './overload-note.util';
+import { overloadSummaryLine, parseOverloadNote, personalOverloadLine } from './overload-note.util';
 
 describe('parseOverloadNote', () => {
   const tip = (...extra: string[]) =>
@@ -46,5 +46,24 @@ describe('parseOverloadNote', () => {
     expect(
       parseOverloadNote('SOBRECARGA\n\nCloudbet\nA x B\nBasquete\nOver\n1.84'),
     ).toBeNull();
+  });
+});
+
+describe('personalOverloadLine', () => {
+  const note = { previousPercent: 0.57, targetPercent: 1.41, addPercent: 0.84, entries: [] };
+
+  it('não pegou as anteriores (filtro de % ou não deu tempo): vale o total', () => {
+    expect(personalOverloadLine(note, { userBets: 0, userStake: 0, remainingStake: 141 })).toBe(
+      '⚠️ Sobrecarga · você não pegou as anteriores · vale o total 1,41%',
+    );
+  });
+
+  it('pegou: mostra o que tem e o que falta', () => {
+    expect(personalOverloadLine(note, { userBets: 1, userStake: 57, remainingStake: 84 })).toBe(
+      '⚠️ Sobrecarga · você já tem R$ 57,00 nesta aposta · falta R$ 84,00',
+    );
+    expect(personalOverloadLine(note, { userBets: 2, userStake: 150, remainingStake: 0 })).toBe(
+      '⚠️ Sobrecarga · você já tem R$ 150,00 nesta aposta · total já atingido',
+    );
   });
 });

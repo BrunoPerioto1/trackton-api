@@ -1,4 +1,4 @@
-import { findOverloadNoteLine, overloadSummaryLine, parseOverloadNote } from './overload-note.util';
+import { findOverloadNoteLine, overloadSummaryLine, parseOverloadNote, type OverloadNote } from './overload-note.util';
 
 export function escapeHtml(text: string): string {
   return text
@@ -208,12 +208,15 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   entities: E[] | undefined,
   // Banca do usuário: com ela a linha de outra casa ganha 🎯 stake e 💰 lucro.
   bankroll?: number | null,
+  // Linha da sobrecarga com o que o usuário já tem (personalOverloadLine);
+  // sem ela sai a do canal, igual pra todo mundo.
+  overloadLine?: (note: OverloadNote) => string,
 ): { text: string; entities: E[] | undefined } {
   const hasTag = /🏷/u.test(text);
   const aviso = !hasTag && text.split('\n').some((l) => AVISO_HEADER.test(l));
   if (aviso) {
     const labeled = avisoToEmoji(text, entities);
-    if (labeled) return compactTipText(labeled.text, labeled.entities, bankroll);
+    if (labeled) return compactTipText(labeled.text, labeled.entities, bankroll, overloadLine);
   }
   if (!aviso && !hasTag) return { text, entities };
 
@@ -260,7 +263,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
 
   lines.forEach((l, i) => {
     if (i <= protectedUntil) return;
-    if (note && noteLines.has(i)) out[i] = i === noteIdx ? overloadSummaryLine(note) : null;
+    if (note && noteLines.has(i)) out[i] = i === noteIdx ? (overloadLine ?? overloadSummaryLine)(note) : null;
     else if (i === pctIdx || i === justaIdx) out[i] = null;
     else if (/^\s*🏠/.test(l) && /\.[a-z]{2,}\b/i.test(l)) {
       // "Stake.com" vira link sozinho no Telegram: fica só o nome.

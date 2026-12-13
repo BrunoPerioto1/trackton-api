@@ -180,6 +180,15 @@ describe('compactTipText', () => {
       '🔗 Abrir na 99play', '', '⚠️ Sobrecarga · já saiu 0,57% (1x) · total 1,41% · esta +0,84%'].join('\n'));
   });
 
+  it('linha da sobrecarga com o que o usuário tem', () => {
+    const t = ['🏠 99play', '🆚 A x B', '⚽️ Basquete', '📌 Over', '🏷 2.15', '🛑 1,41%', '',
+      'Sobrecarga: esta aposta já tem 0,57%; a regra agora é 1,41%. Esta aporta 0,84%.',
+      '• 0,57% · 99play @2.10 · 12/12 12h29', '', 'Odd justa: 2.019'].join('\n');
+    const r = compactTipText(t, undefined, 10000, () => '⚠️ minha linha');
+    expect(r.text.split('\n').slice(-1)).toEqual(['⚠️ minha linha']);
+    expect(r.text).not.toContain('•');
+  });
+
   it('AVISO de comunicado (sem odd) não ganha emoji', () => {
     const t = ['AVISO', '', 'Retomando duplas', 'Linha dois', 'Linha três', 'Linha quatro', 'Linha cinco'].join('\n');
     expect(compactTipText(t, undefined).text).not.toMatch(/🏠|🆚|🏷/u);

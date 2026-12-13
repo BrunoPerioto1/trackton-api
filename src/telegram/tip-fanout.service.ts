@@ -21,6 +21,7 @@ import {
   DISCARDED_BANNER,
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
+import { personalOverloadLine } from './utils/overload-note.util';
 import { HouseService } from '../house/house.service';
 import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
@@ -175,7 +176,7 @@ export class TipFanoutService {
       hasVpn?: boolean;
       hasCrypto?: boolean;
     },
-    tip: { id: number; percent: number | null },
+    tip: { id: number; percent: number | null; text?: string },
     chatId: number,
     messageId: number,
     hasMedia: boolean,
@@ -200,8 +201,22 @@ export class TipFanoutService {
     } catch (err) {
       this.logger.warn(`Banca indisponível (userId=${user.id}): ${String(err)}`);
     }
+    // Sobrecarga: o que este usuário já tem na aposta. Conta só o que ele
+    // planilhou nas entradas anteriores — a que o filtro de % cortou ou que
+    // ele não pegou não entra. Falha aqui não pode segurar a tip.
+    const overload = await this.tipsService
+      .overloadForUser(user.id, { id: tip.id, text: tip.text ?? originalText, percent }, limit, userStake)
+      .catch((err: Error) => {
+        this.logger.warn(`Sobrecarga indisponível (tip ${tip.id}, userId=${user.id}): ${err.message}`);
+        return null;
+      });
     // Cópia enxuta: corta o que ninguém relê (ADM, 🆓, limite "??", URL crua…).
-    ({ text: baseText, entities: baseEntities } = compactTipText(baseText, baseEntities, userStake));
+    ({ text: baseText, entities: baseEntities } = compactTipText(
+      baseText,
+      baseEntities,
+      userStake,
+      overload ? (note) => personalOverloadLine(note, overload) : undefined,
+    ));
     let outgoingText = baseText;
     let outgoingEntities: MessageEntity[] | undefined = baseEntities;
     try {
@@ -213,6 +228,9 @@ export class TipFanoutService {
         let recommendedStake = (percent / 100) * userStake;
         if (limit !== null)
           recommendedStake = Math.min(recommendedStake, limit);
+        // Já pegou entrada anterior: só o que falta pro total da regra.
+        if (overload && overload.userBets > 0 && overload.remainingStake !== null)
+          recommendedStake = overload.remainingStake;
 
         const recommendationValue = recommendedStake
           .toFixed(2)

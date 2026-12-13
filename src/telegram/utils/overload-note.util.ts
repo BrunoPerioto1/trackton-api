@@ -90,3 +90,25 @@ export function overloadSummaryLine(note: OverloadNote): string {
   const times = note.entries.length ? ` (${note.entries.length}x)` : '';
   return `⚠️ Sobrecarga · já saiu ${pct(note.previousPercent)}${times} · total ${pct(note.targetPercent)} · esta +${pct(note.addPercent)}`;
 }
+
+const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`;
+
+/**
+ * Linha da sobrecarga com o que ESTE usuário tem: conta só as apostas que ele
+ * planilhou nas entradas anteriores (as que o filtro de % cortou ou que ele
+ * não pegou ficam de fora), então o "já saiu" do canal não vale pra ele.
+ */
+export function personalOverloadLine(
+  note: OverloadNote,
+  user: { userBets: number; userStake: number; remainingStake: number | null },
+): string {
+  if (user.userBets === 0)
+    return `⚠️ Sobrecarga · você não pegou as anteriores · vale o total ${pct(note.targetPercent)}`;
+  const falta =
+    user.remainingStake === null
+      ? ''
+      : user.remainingStake > 0
+        ? ` · falta ${brl(user.remainingStake)}`
+        : ' · total já atingido';
+  return `⚠️ Sobrecarga · você já tem ${brl(user.userStake)} nesta aposta${falta}`;
+}

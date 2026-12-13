@@ -159,14 +159,49 @@ export class TipsService {
   // A entrega manda, igual à lista: é a "🎯 Recomendação de aposta" que o
   // usuário viu na DM. Sem entrega, refaz a conta com a banca de agora.
   private async resolveStake(
-    tip: { text: string; percent: number | null },
+    tip: { id: number | string; text: string; percent: number | string | null },
     userId: number,
     deliveryText: string | undefined,
   ): Promise<number | null> {
+    const limit = fromDelivery(deliveryText, tip.text, extractLimitFromText);
+    // Sobrecarga em que o usuário já pegou entrada anterior: vale o que falta
+    // pro total agora, igual ao botão da lista (a 🎯 da entrega pode ser de
+    // antes dele planilhar a anterior).
+    if (parseOverloadNote(tip.text)) {
+      const banca = await this.usersService.getUserStake(userId);
+      const overload = await this.overloadForUser(userId, tip, limit, banca);
+      const left = overloadStake(overload);
+      if (left !== undefined) return left;
+    }
     const delivered = extractRecommendedStakeFromText(deliveryText ?? '');
     if (delivered !== null) return delivered;
     const banca = await this.usersService.getUserStake(userId);
-    return computeStake(tip.percent, fromDelivery(deliveryText, tip.text, extractLimitFromText), banca);
+    return computeStake(tip.percent, limit, banca);
+  }
+
+  /**
+   * Sobrecarga da tip pra este usuário: a nota do canal + o que ele já
+   * apostou nas entradas anteriores (mesmo jogo e mercado, só as que ele
+   * planilhou). null quando a tip não tem nota de sobrecarga.
+   */
+  async overloadForUser(
+    userId: number,
+    tip: { id: number | string; text: string; percent: number | string | null },
+    limit: number | null,
+    banca: number | null,
+  ): Promise<TipOverloadDto | null> {
+    if (!parseOverloadNote(tip.text)) return null;
+    const key = betKey(extractGameFromText(tip.text), extractMarketFromText(tip.text));
+    if (!key) return buildOverload(tip.text, tip.percent, limit, banca, []);
+    const planilhadas = await this.tipsRepository.findPlanilhadasSince(
+      userId as UserId,
+      new Date(Date.now() - OVERLOAD_LOOKBACK_MS),
+    );
+    const bets = planilhadas
+      .filter((p) => Number(p.id) !== Number(tip.id))
+      .filter((p) => betKey(extractGameFromText(p.text), extractMarketFromText(p.text)) === key)
+      .map((p) => ({ stake: Number(p.stake) }));
+    return buildOverload(tip.text, tip.percent, limit, banca, bets);
   }
 
   // Mesma lista que o /pendentes do bot monta, só que estruturada em vez de
@@ -243,6 +278,8 @@ export class TipsService {
     const toItem = (row: Row): TipItemDto => {
       // Odd, limite e casa da cópia entregue: o "✏️ Editar" do bot muda ela.
       const odd = fromDelivery(row.deliveryText, row.text, extractOddFromText);
+      const game = extractGameFromText(row.text);
+      const market = extractMarketFromText(row.text);
       const limit = fromDelivery(row.deliveryText, row.text, extractLimitFromText);
       const houseName = fromDelivery(row.deliveryText, row.text, extractHouseFromText);
       const houseId = houseIdOf(houseName);
@@ -250,9 +287,21 @@ export class TipsService {
       // Sem entrega (tip anterior ao vínculo, ou filtrada na hora do fan-out)
       // refaz a mesma conta — é o que o Planilhar usaria de qualquer forma, e
       // o campo da tela precisa abrir preenchido pra valer a pena.
+      const overload = buildOverload(
+        row.text,
+        row.percent,
+        limit,
+        banca,
+        (betsByKey.get(betKey(game, market) ?? '') ?? []).filter((b) => b.tipId !== Number(row.id)),
+      );
+      // Sobrecarga com entrada anterior planilhada: vale o que falta pro
+      // total agora, não a 🎯 da entrega (pode ser de antes de ele pegar a
+      // anterior) nem a % cheia.
+      const left = overloadStake(overload);
       const stake =
-        extractRecommendedStakeFromText(row.deliveryText ?? '') ??
-        computeStake(row.percent, limit, banca);
+        left !== undefined
+          ? left
+          : (extractRecommendedStakeFromText(row.deliveryText ?? '') ?? computeStake(row.percent, limit, banca));
 
       // Outras casas da mesma tip ("2,45 @1,92 https://stake…"): a cópia
       // entregue já traz a linha pronta; sem ela, monta a partir do canal.
@@ -277,12 +326,6 @@ export class TipsService {
         ];
       });
 
-      const game = extractGameFromText(row.text);
-      const market = extractMarketFromText(row.text);
-      const overload = buildOverload(row.text, row.percent, limit, banca, (betsByKey.get(betKey(game, market) ?? '') ?? []).filter(
-        (b) => b.tipId !== Number(row.id),
-      ));
-
       return {
         id: Number(row.id),
         createdAt: row.createdAt,
@@ -302,7 +345,7 @@ export class TipsService {
         limit,
         recommendedStake: stake,
         potentialProfit:
-          extractPotentialProfitFromText(row.deliveryText ?? '') ??
+          (left === undefined ? extractPotentialProfitFromText(row.deliveryText ?? '') : null) ??
           (stake !== null && odd !== null ? Number((stake * odd - stake).toFixed(2)) : null),
         link: extractLinkFromText(row.text),
         calcLink: extractCalcLinkFromEntities(row.text, row.entities),
@@ -506,11 +549,19 @@ function buildOverload(
   };
 }
 
+// Stake de uma sobrecarga em que o usuário já pegou entrada anterior: o que
+// falta pro total (null se já atingiu). undefined = sem sobrecarga pra ele,
+// vale a conta de sempre.
+function overloadStake(overload: TipOverloadDto | null): number | null | undefined {
+  if (!overload || overload.userBets === 0 || overload.remainingStake === null) return undefined;
+  return overload.remainingStake > 0 ? overload.remainingStake : null;
+}
+
 // Mesma conta do processBetText do bot: a tip carrega só a % da banca, o
 // valor absoluto sai dela, e o limite (🚦) corta por cima quando existe.
 // Sem banca definida não há stake: a tela pede o valor em Editar.
 function computeStake(
-  percent: number | null,
+  percent: number | string | null,
   limit: number | null,
   banca: number | null,
 ): number | null {
