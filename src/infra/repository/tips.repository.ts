@@ -193,6 +193,20 @@ export class TipsRepository {
       .execute();
   }
 
+  // Apostas do usuário que saíram de tip, com o texto da tip: a nota de
+  // sobrecarga da tip nova é cruzada por jogo + mercado com elas, pra saber
+  // quanto ele já tem naquela aposta.
+  async findPlanilhadasSince(userId: UserId, since: Date) {
+    return this.dbWrite
+      .selectFrom('tips as t')
+      .innerJoin('bets as b', (join) =>
+        join.onRef('b.tipId', '=', 't.id').on('b.userId', '=', userId).on('b.deletedAt', 'is', null),
+      )
+      .select(['t.id', 't.text', 'b.stake', 'b.odd'])
+      .where('t.createdAt', '>=', since)
+      .execute();
+  }
+
   async countListRows(userId: UserId, minPercentFilter: number | null, filter: TipListFilter) {
     const row = await this.listFiltered(userId, minPercentFilter, filter)
       .select((eb) => eb.fn.countAll<string>().as('total'))

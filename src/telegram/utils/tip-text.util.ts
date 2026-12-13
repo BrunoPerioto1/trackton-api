@@ -1,3 +1,5 @@
+import { findOverloadNoteLine, overloadSummaryLine, parseOverloadNote } from './overload-note.util';
+
 export function escapeHtml(text: string): string {
   return text
     .replace(/&/g, '&amp;')
@@ -249,9 +251,17 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
     ? lines.slice(lines.findIndex((l) => /\b(SOBRECARGA|AVISO)\b/i.test(l)) + 1).find((l) => l.trim())?.trim()
     : lines.find((l) => /^\s*🏠/.test(l))?.replace(/^\s*🏠\s*/, '').trim().replace(/\.[a-z.]{2,}$/i, '');
 
+  // Nota "Sobrecarga: esta aposta já tem…" + um "•" por entrada anterior:
+  // vira uma linha só, e as entradas saem (o site mostra o detalhe).
+  const noteIdx = findOverloadNoteLine(lines);
+  const note = noteIdx > protectedUntil ? parseOverloadNote(lines.slice(noteIdx).join('\n')) : null;
+  const noteLines = new Set<number>();
+  if (note) for (let i = noteIdx; i <= noteIdx + note.entries.length; i++) noteLines.add(i);
+
   lines.forEach((l, i) => {
     if (i <= protectedUntil) return;
-    if (i === pctIdx || i === justaIdx) out[i] = null;
+    if (note && noteLines.has(i)) out[i] = i === noteIdx ? overloadSummaryLine(note) : null;
+    else if (i === pctIdx || i === justaIdx) out[i] = null;
     else if (/^\s*🏠/.test(l) && /\.[a-z]{2,}\b/i.test(l)) {
       // "Stake.com" vira link sozinho no Telegram: fica só o nome.
       out[i] = l.replace(/^(\s*🏠\s*)(.+)$/u, (_, p: string, n: string) => p + n.replace(/\.[a-z.]{2,}$/i, ''));

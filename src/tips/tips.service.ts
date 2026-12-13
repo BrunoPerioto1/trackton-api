@@ -7,6 +7,7 @@ import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { extractAltHouses } from '../telegram/utils/alt-house.util';
 import { compactTipText } from '../telegram/utils/tip-text.util';
+import { parseOverloadNote } from '../telegram/utils/overload-note.util';
 import { normalizeBetData } from '../bet/bet-normalization';
 import { createMatchCache, matchEvent, paresDeBusca } from '../bet/event-matching';
 import {
@@ -31,6 +32,7 @@ import {
 import type {
   PlanilharTipDto,
   TipItemDto,
+  TipOverloadDto,
   TipStatus,
   TipsListResponseDto,
 } from './dto/tip.dto';
@@ -200,7 +202,7 @@ export class TipsService {
     // caso comum), a página inteira sai do banco já cortada.
     const filtraCasa = !!houseIds?.length;
 
-    const [counts, pendentes, pageRows, banca, houses] = await Promise.all([
+    const [counts, pendentes, pageRows, banca, houses, planilhadas] = await Promise.all([
       this.tipsRepository.countByStatus(uid, minPercentFilter),
       // Só pra somar a stake das pendentes: é o conjunto pequeno (janela de 48h).
       this.tipsRepository.findListRows(uid, minPercentFilter, { status: 'pending' }),
@@ -212,7 +214,21 @@ export class TipsService {
       ),
       this.usersService.getUserStake(userId),
       this.houseService.getAllHouses(),
+      // A sobrecarga repete a aposta no mesmo dia ou no seguinte: 72h cobre
+      // as entradas anteriores sem varrer o histórico.
+      this.tipsRepository.findPlanilhadasSince(uid, new Date(Date.now() - OVERLOAD_LOOKBACK_MS)),
     ]);
+
+    // Jogo + mercado de cada tip planilhada: é por eles que a tip com
+    // sobrecarga acha as entradas anteriores que o usuário pegou.
+    const betsByKey = new Map<string, { tipId: number; stake: number }[]>();
+    for (const p of planilhadas) {
+      const key = betKey(extractGameFromText(p.text), extractMarketFromText(p.text));
+      if (!key) continue;
+      const list = betsByKey.get(key) ?? [];
+      list.push({ tipId: Number(p.id), stake: Number(p.stake) });
+      betsByKey.set(key, list);
+    }
 
     // Poucos nomes de casa distintos se repetem em milhares de tips, e o
     // casamento por similaridade contra todas as casas custava ~600ms por
@@ -261,6 +277,12 @@ export class TipsService {
         ];
       });
 
+      const game = extractGameFromText(row.text);
+      const market = extractMarketFromText(row.text);
+      const overload = buildOverload(row.text, row.percent, limit, banca, (betsByKey.get(betKey(game, market) ?? '') ?? []).filter(
+        (b) => b.tipId !== Number(row.id),
+      ));
+
       return {
         id: Number(row.id),
         createdAt: row.createdAt,
@@ -272,9 +294,9 @@ export class TipsService {
         // apostas mostra "BET365" — a mesma casa com duas grafias na tela.
         house: houses?.find((h) => h.id === houseId)?.name ?? houseName,
         houseId,
-        game: extractGameFromText(row.text),
+        game,
         sport: extractSportFromText(row.text),
-        market: extractMarketFromText(row.text),
+        market,
         odd,
         percent: row.percent != null ? Number(row.percent) : null,
         limit,
@@ -289,6 +311,7 @@ export class TipsService {
         // sobre a página devolvida: é caro demais pro histórico inteiro.
         eventStartAt: row.betEventStartAt ?? null,
         isAviso: row.isAviso,
+        overload,
         // A cópia entregue é a que o usuário reconhece (é a que ele leu na DM,
         // com a recomendação no fim). Sem entrega, mostra a do canal.
         text: row.deliveryText ?? row.text,
@@ -443,6 +466,44 @@ export class TipsService {
   async findDelivery(tipId: number, userId: number) {
     return this.tipsRepository.findDelivery(tipId as TipId, userId as UserId);
   }
+}
+
+const OVERLOAD_LOOKBACK_MS = 72 * 60 * 60 * 1000;
+
+// Chave de jogo + mercado sem acento, caixa e espaço sobrando: o canal repete
+// o texto da aposta igual, mas não é bom depender de espaço duplo.
+function betKey(game: string | null, market: string | null): string | null {
+  if (!game || !market) return null;
+  const norm = (s: string) =>
+    s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return `${norm(game)}|${norm(market)}`;
+}
+
+// Nota de sobrecarga da tip + o que o usuário já apostou nas entradas
+// anteriores. O que falta é o total da regra pela banca menos o já apostado:
+// a % da tip (🛑) já é o total, então quem pegou a entrada anterior e aposta
+// a stake cheia de novo passa da regra.
+function buildOverload(
+  text: string,
+  percent: number | string | null,
+  limit: number | null,
+  banca: number | null,
+  userBets: { stake: number }[],
+): TipOverloadDto | null {
+  const note = parseOverloadNote(text);
+  if (!note) return null;
+  const userStake = Number(userBets.reduce((sum, b) => sum + b.stake, 0).toFixed(2));
+  const target = percent != null ? Number(percent) : note.targetPercent;
+  const total = computeStake(target, limit, banca);
+  return {
+    previousPercent: note.previousPercent,
+    targetPercent: note.targetPercent,
+    addPercent: note.addPercent,
+    previousEntries: note.entries.length,
+    userBets: userBets.length,
+    userStake,
+    remainingStake: total !== null ? Math.max(0, Number((total - userStake).toFixed(2))) : null,
+  };
 }
 
 // Mesma conta do processBetText do bot: a tip carrega só a % da banca, o

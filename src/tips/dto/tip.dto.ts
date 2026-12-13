@@ -109,6 +109,32 @@ export class TipAltHouseDto {
   potentialProfit!: number | null;
 }
 
+export class TipOverloadDto {
+  @ApiProperty({ description: '% que o canal já mandou desta aposta antes' })
+  previousPercent!: number;
+
+  @ApiProperty({ description: '% total da aposta pela regra de agora' })
+  targetPercent!: number;
+
+  @ApiProperty({ description: '% que esta entrada soma' })
+  addPercent!: number;
+
+  @ApiProperty({ description: 'Quantas vezes a aposta já saiu antes' })
+  previousEntries!: number;
+
+  @ApiProperty({ description: 'Apostas do usuário nas entradas anteriores (mesmo jogo e mercado)' })
+  userBets!: number;
+
+  @ApiProperty({ description: 'Soma das stakes dessas apostas (R$)' })
+  userStake!: number;
+
+  @ApiProperty({
+    nullable: true,
+    description: 'Quanto falta pro total da regra (banca × % total − o que já apostou), sem passar do 🚦',
+  })
+  remainingStake!: number | null;
+}
+
 export class TipItemDto {
   @ApiProperty({
     type: [TipAltHouseDto],
@@ -196,6 +222,13 @@ export class TipItemDto {
 
   @ApiProperty({ description: 'Mensagem de SOBRECARGA/AVISO' })
   isAviso!: boolean;
+
+  @ApiProperty({
+    type: TipOverloadDto,
+    nullable: true,
+    description: 'Nota "Sobrecarga: esta aposta já tem…" lida e cruzada com as apostas do usuário',
+  })
+  overload!: TipOverloadDto | null;
 
   @ApiProperty({ description: 'Mensagem do Telegram como o usuário a recebeu' })
   text!: string;

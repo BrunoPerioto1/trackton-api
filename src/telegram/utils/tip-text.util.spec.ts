@@ -177,8 +177,7 @@ describe('compactTipText', () => {
       '📊 Odd mudou? Clique AQUI e calcule quanto vale.'].join('\n');
     expect(compactTipText(t, undefined).text).toBe(['🏠 99play', '🆚 Washington Wizards x Charlotte Hornets',
       '⚽️ Basquete', '📌 Hornets menos de 107,5', '🏷 2.15 · +1,41% · justa 2.019', '🚦 Limite: R$999,00', '',
-      '🔗 Abrir na 99play', '', 'Sobrecarga: esta aposta já tem 0,57%; a regra agora é 1,41%. Esta aporta 0,84%.',
-      '• 0,57% · 99play @2.10 · 12/12 12h29'].join('\n'));
+      '🔗 Abrir na 99play', '', '⚠️ Sobrecarga · já saiu 0,57% (1x) · total 1,41% · esta +0,84%'].join('\n'));
   });
 
   it('AVISO de comunicado (sem odd) não ganha emoji', () => {
