@@ -110,27 +110,34 @@ export class TipAltHouseDto {
 }
 
 export class TipOverloadDto {
-  @ApiProperty({ description: '% que o canal já mandou desta aposta antes' })
-  previousPercent!: number;
+  @ApiProperty({
+    enum: ['aposta', 'lado', 'superodd'],
+    description: 'aposta = a mesma aposta; lado = o mesmo lado do jogo; superodd = os dois lados de uma Super Odd',
+  })
+  kind!: 'aposta' | 'lado' | 'superodd';
 
-  @ApiProperty({ description: '% total da aposta pela regra de agora' })
-  targetPercent!: number;
+  @ApiProperty({
+    enum: ['livre', 'falta', 'completo', 'abaixo_minimo', 'outro_lado'],
+    description:
+      'livre = não pegou nenhuma entrada anterior; falta = pegou e ainda cabe; completo = regra atingida; abaixo_minimo = sobra menos que o mínimo do canal; outro_lado = pegou o outro lado da Super Odd',
+  })
+  reason!: 'livre' | 'falta' | 'completo' | 'abaixo_minimo' | 'outro_lado';
 
-  @ApiProperty({ description: '% que esta entrada soma' })
-  addPercent!: number;
-
-  @ApiProperty({ description: 'Quantas vezes a aposta já saiu antes' })
+  @ApiProperty({ description: 'Entradas anteriores listadas pelo canal' })
   previousEntries!: number;
 
-  @ApiProperty({ description: 'Apostas do usuário nas entradas anteriores (mesmo jogo e mercado)' })
-  userBets!: number;
+  @ApiProperty({ description: 'Quantas delas o usuário planilhou (casadas pelo horário)' })
+  userEntries!: number;
 
-  @ApiProperty({ description: 'Soma das stakes dessas apostas (R$)' })
+  @ApiProperty({ description: 'Soma das stakes dele nessas entradas (R$)' })
   userStake!: number;
+
+  @ApiProperty({ nullable: true, description: 'Regra usada na conta: a maior entre a % da tip e a do lado' })
+  targetPercent!: number | null;
 
   @ApiProperty({
     nullable: true,
-    description: 'Quanto falta pro total da regra (banca × % total − o que já apostou), sem passar do 🚦',
+    description: 'Quanto apostar nesta (R$), com o 🚦; 0 = não entrar; null sem banca',
   })
   remainingStake!: number | null;
 }

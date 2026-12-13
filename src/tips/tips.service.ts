@@ -7,7 +7,14 @@ import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { extractAltHouses } from '../telegram/utils/alt-house.util';
 import { compactTipText } from '../telegram/utils/tip-text.util';
-import { parseOverloadNote } from '../telegram/utils/overload-note.util';
+import {
+  entryInstant,
+  matchUserEntries,
+  parseOverloadNote,
+  userOverload,
+  type EntryTip,
+  type OverloadNote,
+} from '../telegram/utils/overload-note.util';
 import { normalizeBetData } from '../bet/bet-normalization';
 import { createMatchCache, matchEvent, paresDeBusca } from '../bet/event-matching';
 import {
@@ -159,18 +166,17 @@ export class TipsService {
   // A entrega manda, igual à lista: é a "🎯 Recomendação de aposta" que o
   // usuário viu na DM. Sem entrega, refaz a conta com a banca de agora.
   private async resolveStake(
-    tip: { id: number | string; text: string; percent: number | string | null },
+    tip: { id: number | string; text: string; percent: number | string | null; createdAt: Date },
     userId: number,
     deliveryText: string | undefined,
   ): Promise<number | null> {
     const limit = fromDelivery(deliveryText, tip.text, extractLimitFromText);
     // Sobrecarga em que o usuário já pegou entrada anterior: vale o que falta
-    // pro total agora, igual ao botão da lista (a 🎯 da entrega pode ser de
+    // pra regra agora, igual ao botão da lista (a 🎯 da entrega pode ser de
     // antes dele planilhar a anterior).
     if (parseOverloadNote(tip.text)) {
       const banca = await this.usersService.getUserStake(userId);
-      const overload = await this.overloadForUser(userId, tip, limit, banca);
-      const left = overloadStake(overload);
+      const left = overloadStake(await this.overloadForUser(userId, tip, limit, banca));
       if (left !== undefined) return left;
     }
     const delivered = extractRecommendedStakeFromText(deliveryText ?? '');
@@ -181,27 +187,20 @@ export class TipsService {
 
   /**
    * Sobrecarga da tip pra este usuário: a nota do canal + o que ele já
-   * apostou nas entradas anteriores (mesmo jogo e mercado, só as que ele
-   * planilhou). null quando a tip não tem nota de sobrecarga.
+   * apostou nas entradas anteriores. Cada "•" é casado pelo horário com a
+   * tip que saiu naquele minuto; só conta a que ele planilhou. null quando a
+   * tip não tem nota de sobrecarga.
    */
   async overloadForUser(
     userId: number,
-    tip: { id: number | string; text: string; percent: number | string | null },
+    tip: { id: number | string; text: string; percent: number | string | null; createdAt: Date },
     limit: number | null,
     banca: number | null,
   ): Promise<TipOverloadDto | null> {
-    if (!parseOverloadNote(tip.text)) return null;
-    const key = betKey(extractGameFromText(tip.text), extractMarketFromText(tip.text));
-    if (!key) return buildOverload(tip.text, tip.percent, limit, banca, []);
-    const planilhadas = await this.tipsRepository.findPlanilhadasSince(
-      userId as UserId,
-      new Date(Date.now() - OVERLOAD_LOOKBACK_MS),
-    );
-    const bets = planilhadas
-      .filter((p) => Number(p.id) !== Number(tip.id))
-      .filter((p) => betKey(extractGameFromText(p.text), extractMarketFromText(p.text)) === key)
-      .map((p) => ({ stake: Number(p.stake) }));
-    return buildOverload(tip.text, tip.percent, limit, banca, bets);
+    const note = parseOverloadNote(tip.text);
+    if (!note) return null;
+    const candidates = await this.tipsRepository.findTipsAtMinutes(userId as UserId, entryMinutes(note, tip.createdAt));
+    return overloadDto(note, tip, limit, banca, candidates);
   }
 
   // Mesma lista que o /pendentes do bot monta, só que estruturada em vez de
@@ -237,7 +236,7 @@ export class TipsService {
     // caso comum), a página inteira sai do banco já cortada.
     const filtraCasa = !!houseIds?.length;
 
-    const [counts, pendentes, pageRows, banca, houses, planilhadas] = await Promise.all([
+    const [counts, pendentes, pageRows, banca, houses] = await Promise.all([
       this.tipsRepository.countByStatus(uid, minPercentFilter),
       // Só pra somar a stake das pendentes: é o conjunto pequeno (janela de 48h).
       this.tipsRepository.findListRows(uid, minPercentFilter, { status: 'pending' }),
@@ -249,21 +248,22 @@ export class TipsService {
       ),
       this.usersService.getUserStake(userId),
       this.houseService.getAllHouses(),
-      // A sobrecarga repete a aposta no mesmo dia ou no seguinte: 72h cobre
-      // as entradas anteriores sem varrer o histórico.
-      this.tipsRepository.findPlanilhadasSince(uid, new Date(Date.now() - OVERLOAD_LOOKBACK_MS)),
     ]);
 
-    // Jogo + mercado de cada tip planilhada: é por eles que a tip com
-    // sobrecarga acha as entradas anteriores que o usuário pegou.
-    const betsByKey = new Map<string, { tipId: number; stake: number }[]>();
-    for (const p of planilhadas) {
-      const key = betKey(extractGameFromText(p.text), extractMarketFromText(p.text));
-      if (!key) continue;
-      const list = betsByKey.get(key) ?? [];
-      list.push({ tipId: Number(p.id), stake: Number(p.stake) });
-      betsByKey.set(key, list);
+    // Sobrecargas da página e das pendentes: as tips dos minutos de todas as
+    // entradas ("• … · 13/12 11h21") numa consulta só, com a aposta do usuário.
+    const notes = new Map<number, OverloadNote>();
+    for (const row of [...pendentes, ...pageRows]) {
+      const note = parseOverloadNote(row.text);
+      if (note) notes.set(Number(row.id), note);
     }
+    const minutes = [...pendentes, ...pageRows].flatMap((row) => {
+      const note = notes.get(Number(row.id));
+      return note ? entryMinutes(note, row.createdAt) : [];
+    });
+    const entryTips = await this.tipsRepository.findTipsAtMinutes(uid, [
+      ...new Map(minutes.map((m) => [m.getTime(), m])).values(),
+    ]);
 
     // Poucos nomes de casa distintos se repetem em milhares de tips, e o
     // casamento por similaridade contra todas as casas custava ~600ms por
@@ -278,8 +278,6 @@ export class TipsService {
     const toItem = (row: Row): TipItemDto => {
       // Odd, limite e casa da cópia entregue: o "✏️ Editar" do bot muda ela.
       const odd = fromDelivery(row.deliveryText, row.text, extractOddFromText);
-      const game = extractGameFromText(row.text);
-      const market = extractMarketFromText(row.text);
       const limit = fromDelivery(row.deliveryText, row.text, extractLimitFromText);
       const houseName = fromDelivery(row.deliveryText, row.text, extractHouseFromText);
       const houseId = houseIdOf(houseName);
@@ -287,15 +285,10 @@ export class TipsService {
       // Sem entrega (tip anterior ao vínculo, ou filtrada na hora do fan-out)
       // refaz a mesma conta — é o que o Planilhar usaria de qualquer forma, e
       // o campo da tela precisa abrir preenchido pra valer a pena.
-      const overload = buildOverload(
-        row.text,
-        row.percent,
-        limit,
-        banca,
-        (betsByKey.get(betKey(game, market) ?? '') ?? []).filter((b) => b.tipId !== Number(row.id)),
-      );
-      // Sobrecarga com entrada anterior planilhada: vale o que falta pro
-      // total agora, não a 🎯 da entrega (pode ser de antes de ele pegar a
+      const note = notes.get(Number(row.id));
+      const overload = note ? overloadDto(note, row, limit, banca, entryTips) : null;
+      // Sobrecarga com entrada anterior planilhada: vale o que falta pra
+      // regra agora, não a 🎯 da entrega (pode ser de antes de ele pegar a
       // anterior) nem a % cheia.
       const left = overloadStake(overload);
       const stake =
@@ -337,9 +330,9 @@ export class TipsService {
         // apostas mostra "BET365" — a mesma casa com duas grafias na tela.
         house: houses?.find((h) => h.id === houseId)?.name ?? houseName,
         houseId,
-        game,
+        game: extractGameFromText(row.text),
         sport: extractSportFromText(row.text),
-        market,
+        market: extractMarketFromText(row.text),
         odd,
         percent: row.percent != null ? Number(row.percent) : null,
         limit,
@@ -511,49 +504,33 @@ export class TipsService {
   }
 }
 
-const OVERLOAD_LOOKBACK_MS = 72 * 60 * 60 * 1000;
-
-// Chave de jogo + mercado sem acento, caixa e espaço sobrando: o canal repete
-// o texto da aposta igual, mas não é bom depender de espaço duplo.
-function betKey(game: string | null, market: string | null): string | null {
-  if (!game || !market) return null;
-  const norm = (s: string) =>
-    s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
-  return `${norm(game)}|${norm(market)}`;
+// Minutos (UTC) em que as entradas anteriores da sobrecarga saíram.
+function entryMinutes(note: OverloadNote, tipCreatedAt: Date): Date[] {
+  return note.entries.flatMap((e) => entryInstant(e, new Date(tipCreatedAt)) ?? []);
 }
 
-// Nota de sobrecarga da tip + o que o usuário já apostou nas entradas
-// anteriores. O que falta é o total da regra pela banca menos o já apostado:
-// a % da tip (🛑) já é o total, então quem pegou a entrada anterior e aposta
-// a stake cheia de novo passa da regra.
-function buildOverload(
-  text: string,
-  percent: number | string | null,
+// A nota do canal vista pelo usuário: as entradas casadas com as tips que ele
+// planilhou, e quanto apostar nesta (ver userOverload).
+function overloadDto(
+  note: OverloadNote,
+  tip: { id: number | string; percent: number | string | null; createdAt: Date },
   limit: number | null,
   banca: number | null,
-  userBets: { stake: number }[],
-): TipOverloadDto | null {
-  const note = parseOverloadNote(text);
-  if (!note) return null;
-  const userStake = Number(userBets.reduce((sum, b) => sum + b.stake, 0).toFixed(2));
-  const target = percent != null ? Number(percent) : note.targetPercent;
-  const total = computeStake(target, limit, banca);
-  return {
-    previousPercent: note.previousPercent,
-    targetPercent: note.targetPercent,
-    addPercent: note.addPercent,
-    previousEntries: note.entries.length,
-    userBets: userBets.length,
-    userStake,
-    remainingStake: total !== null ? Math.max(0, Number((total - userStake).toFixed(2))) : null,
-  };
+  candidates: EntryTip[],
+): TipOverloadDto {
+  return userOverload(note, {
+    tipPercent: tip.percent != null ? Number(tip.percent) : null,
+    limit,
+    banca,
+    userStakes: matchUserEntries(note, tip, candidates),
+  });
 }
 
 // Stake de uma sobrecarga em que o usuário já pegou entrada anterior: o que
-// falta pro total (null se já atingiu). undefined = sem sobrecarga pra ele,
-// vale a conta de sempre.
+// falta pra regra (null = não entrar). undefined = não pegou nenhuma, vale a
+// conta de sempre.
 function overloadStake(overload: TipOverloadDto | null): number | null | undefined {
-  if (!overload || overload.userBets === 0 || overload.remainingStake === null) return undefined;
+  if (!overload || overload.reason === 'livre' || overload.remainingStake === null) return undefined;
   return overload.remainingStake > 0 ? overload.remainingStake : null;
 }
 

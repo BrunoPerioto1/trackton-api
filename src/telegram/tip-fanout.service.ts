@@ -176,7 +176,7 @@ export class TipFanoutService {
       hasVpn?: boolean;
       hasCrypto?: boolean;
     },
-    tip: { id: number; percent: number | null; text?: string },
+    tip: { id: number; percent: number | null; text?: string; createdAt?: Date },
     chatId: number,
     messageId: number,
     hasMedia: boolean,
@@ -205,7 +205,12 @@ export class TipFanoutService {
     // planilhou nas entradas anteriores — a que o filtro de % cortou ou que
     // ele não pegou não entra. Falha aqui não pode segurar a tip.
     const overload = await this.tipsService
-      .overloadForUser(user.id, { id: tip.id, text: tip.text ?? originalText, percent }, limit, userStake)
+      .overloadForUser(
+        user.id,
+        { id: tip.id, text: tip.text ?? originalText, percent, createdAt: tip.createdAt ?? new Date() },
+        limit,
+        userStake,
+      )
       .catch((err: Error) => {
         this.logger.warn(`Sobrecarga indisponível (tip ${tip.id}, userId=${user.id}): ${err.message}`);
         return null;
@@ -228,8 +233,10 @@ export class TipFanoutService {
         let recommendedStake = (percent / 100) * userStake;
         if (limit !== null)
           recommendedStake = Math.min(recommendedStake, limit);
-        // Já pegou entrada anterior: só o que falta pro total da regra.
-        if (overload && overload.userBets > 0 && overload.remainingStake !== null)
+        // Já pegou entrada anterior deste lado: só o que falta pra regra
+        // (0 = não entrar: regra atingida, abaixo do mínimo ou o outro lado
+        // da Super Odd).
+        if (overload && overload.reason !== 'livre' && overload.remainingStake !== null)
           recommendedStake = overload.remainingStake;
 
         const recommendationValue = recommendedStake
@@ -246,7 +253,8 @@ export class TipFanoutService {
         ];
 
         const odd = extractOddFromText(originalText);
-        if (odd !== null) {
+        // R$ 0,00 é "não entrar" (sobrecarga): lucro de zero só confunde.
+        if (odd !== null && recommendedStake > 0) {
           const lucroValue = (recommendedStake * odd - recommendedStake)
             .toFixed(2)
             .replace('.', ',');

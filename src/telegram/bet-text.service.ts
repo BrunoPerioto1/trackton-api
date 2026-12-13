@@ -163,6 +163,10 @@ export class BetTextService {
       // ("🎯 Recomendação de aposta"): é ela que o usuário viu e vai apostar.
       // Refazer banca × % aqui divergia quando a banca mudou nesse meio tempo.
       // A conta só roda pra texto sem essa linha (tip colada à mão, card antigo).
+      // "🎯 Apostar R$ 0,00" é a sobrecarga dizendo pra não entrar: sem isso
+      // o zero caía na conta banca × % e gravava a stake cheia.
+      if (/^🎯\s*(?:Recomendação de aposta:|Apostar)\s*R?\$?\s*0(?:[.,]0{1,2})?\s*$/m.test(userMessage))
+        throw new Error('NAO_ENTRAR');
       let stake = extractRecommendedStakeFromText(userMessage) ?? NaN;
       let semBanca = false;
       if (!Number.isFinite(stake) && percent !== null) {
@@ -280,6 +284,11 @@ export class BetTextService {
       } else if ((err as Error).message === 'SEM_BANCA') {
         await ctx.reply(
           '❌ Você ainda não definiu sua banca, então não dá pra calcular a stake dessa tip.\nUse /stake VALOR (ex.: /stake 2000) e clique em Planilhar de novo.',
+          extra,
+        );
+      } else if ((err as Error).message === 'NAO_ENTRAR') {
+        await ctx.reply(
+          '⚠️ Essa tip está em sobrecarga pra você (a recomendação é R$ 0,00), então não planilhei.\nSe apostou mesmo assim, use ✏️ Editar, coloque o valor e clique em Planilhar de novo.',
           extra,
         );
       } else if ((err as Error).message === 'CASA_INVALIDA') {

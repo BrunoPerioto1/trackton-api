@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { Kysely } from 'kysely';
+import { Kysely, sql } from 'kysely';
 import {
   DATABASE_READ_CONNECTION,
   DATABASE_WRITE_CONNECTION,
@@ -193,17 +193,19 @@ export class TipsRepository {
       .execute();
   }
 
-  // Apostas do usuário que saíram de tip, com o texto da tip: a nota de
-  // sobrecarga da tip nova é cruzada por jogo + mercado com elas, pra saber
-  // quanto ele já tem naquela aposta.
-  async findPlanilhadasSince(userId: UserId, since: Date) {
+  // Tips que saíram nos minutos das entradas de uma sobrecarga ("• 0,62% ·
+  // … · 13/12 11h21"), com a aposta do usuário quando ele planilhou. Todas as
+  // tips do minuto, não só as dele: com duas no mesmo minuto, a % e o jogo
+  // dizem qual é a da entrada.
+  async findTipsAtMinutes(userId: UserId, minutes: Date[]) {
+    if (!minutes.length) return [];
     return this.dbWrite
       .selectFrom('tips as t')
-      .innerJoin('bets as b', (join) =>
+      .leftJoin('bets as b', (join) =>
         join.onRef('b.tipId', '=', 't.id').on('b.userId', '=', userId).on('b.deletedAt', 'is', null),
       )
-      .select(['t.id', 't.text', 'b.stake', 'b.odd'])
-      .where('t.createdAt', '>=', since)
+      .select(['t.id', 't.text', 't.percent', 't.createdAt', 'b.stake'])
+      .where(sql<Date>`date_trunc('minute', t.created_at)`, 'in', minutes)
       .execute();
   }
 
