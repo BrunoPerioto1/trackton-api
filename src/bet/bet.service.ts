@@ -26,7 +26,8 @@ import { createMatchCache, matchEvent, matchEvents, paresDeBusca } from './event
 import type { NewBetEvent } from '../db_types/BetEvents';
 import { calculateProfit } from '../common/utils/bet.utils';
 import { BetFilterDto } from './dto/bet-filter.dto';
-import type { BetId, NewBet, UpdateBet } from '../db_types/Bet';
+import type { AccountStake, BetId, NewBet, UpdateBet } from '../db_types/Bet';
+import { splitStake } from '../house/house-accounts.util';
 import type { BettingHouseId } from '../db_types/BettingHouse';
 import type { UserId } from '../db_types/Users';
 import type { TipId } from '../db_types/Tips';
@@ -169,6 +170,8 @@ export class BetService {
     betData: CreateBetDto,
     tipId?: number,
     origin: BetOrigin = { source: 'app', sourceType: 'manual' },
+    // Múltiplas contas: quanto foi em cada conta da casa. A soma é a stake.
+    accountStakes?: AccountStake[] | null,
   ) {
     const normalized = normalizeBetData(betData);
     const validated = plainToInstance(CreateBetDto, {
@@ -200,6 +203,7 @@ export class BetService {
         betData.houseId != null ? (betData.houseId as BettingHouseId) : null,
       tipId: tipId != null ? (tipId as TipId) : null,
       betTime: betData.betTime ? new Date(betData.betTime) : undefined,
+      accountStakes: accountStakes?.length ? JSON.stringify(accountStakes) : undefined,
     };
 
     // betTime segue sendo quando a aposta foi criada — o evento so acrescenta
@@ -299,6 +303,17 @@ export class BetService {
         );
         Object.assign(patch, resolved.evento);
         pernas = resolved.pernas;
+      }
+
+      // Stake nova numa aposta dividida entre contas: redivide igual entre as
+      // mesmas contas, senão as partes deixam de somar a stake.
+      if (updateData.stake !== undefined && current.accountStakes?.length) {
+        patch.accountStakes = JSON.stringify(
+          splitStake(
+            Number(updateData.stake),
+            current.accountStakes.map((a) => ({ id: a.accountId, name: a.name })),
+          ),
+        );
       }
 
       if (touchesProfitInput && current.resultId != null) {

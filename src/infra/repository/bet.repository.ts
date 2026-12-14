@@ -312,6 +312,7 @@ export class BetRepository {
         "b.cashoutValue",
         "b.betTime",
         "b.eventStartAt",
+        "b.accountStakes",
         "br.resultId",
         "r.name as resultName",
       ])
@@ -341,6 +342,7 @@ export class BetRepository {
         "b.market",
         "b.sport",
         "b.betTime",
+        "b.accountStakes",
       ])
       .where("b.id", "=", betId)
       .where("b.deletedAt", "is", null)
@@ -352,7 +354,7 @@ export class BetRepository {
     return this.dbRead
       .selectFrom("bets as b")
       .leftJoin("bettingHouses as bh", "bh.id", "b.houseId")
-      .select(["b.stake", "b.odd", "b.market", "b.betTime", "bh.name as houseName"])
+      .select(["b.stake", "b.odd", "b.market", "b.betTime", "bh.name as houseName", "b.accountStakes"])
       .where("b.id", "=", betId)
       .where("b.userId", "=", userId)
       .where("b.deletedAt", "is", null)

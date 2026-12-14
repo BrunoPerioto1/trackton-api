@@ -9,6 +9,9 @@ import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { CreateBetDto } from '../bet/dto/bet.dto';
 import { UsersService } from '../users/users.service';
 import { HouseService } from '../house/house.service';
+import { HouseAccountService } from '../house/house-account.service';
+import { isMultiAccount, splitStake, totalLimit } from '../house/house-accounts.util';
+import type { AccountStake } from '../db_types/Bet';
 import { TipFanoutService } from './tip-fanout.service';
 import {
   EDIT_PROMPT_INSTRUCTIONS,
@@ -73,6 +76,7 @@ export class BetTextService {
     private readonly betSlipParser: BetSlipParserService,
     private readonly betAudioService: BetAudioService,
     private readonly pendingMatchService: PendingMatchService,
+    private readonly accountService: HouseAccountService,
     private readonly tipsService?: TipsService,
     private readonly rateLimit?: RateLimitService,
     private readonly aiQuota?: AiQuotaService,
@@ -132,6 +136,10 @@ export class BetTextService {
     // silent: o card já mostra "✅ Planilhado" + "👁 Ver resposta"; não manda
     // o reply "✅ Aposta salva!" (quem chama avisa duplicidade no clique).
     silent = false,
+    // Tip do canal: com 2+ contas ativas na casa o 🚦 vale em cada uma e a
+    // stake é dividida entre elas. Print e texto solto ficam de fora (a stake
+    // ali é o que foi apostado numa conta só).
+    splitAccounts = false,
   ) {
     try {
       // Casa inteira (não só o id): o nome vai na resposta "Aposta salva" e
@@ -183,7 +191,15 @@ export class BetTextService {
         stake = extractStakeFromText(userMessage) ?? NaN;
       if (!Number.isFinite(stake) && semBanca) throw new Error('SEM_BANCA');
 
-      const limit = extractLimitFromText(userMessage);
+      const accounts = splitAccounts ? await this.accountService.active(user.id, houseId) : [];
+      const multi = isMultiAccount(accounts);
+      const limit = totalLimit(extractLimitFromText(userMessage), multi ? accounts.length : 1);
+      // A 🎯 da cópia pode ter saído antes da conta nova (cortada no limite
+      // de uma conta só): refaz banca × % com o limite somado.
+      if (multi && percent !== null) {
+        const banca = await this.usersService.getUserStake(user.id);
+        if (banca !== null) stake = (percent / 100) * banca;
+      }
       if (limit !== null) stake = Math.min(stake, limit);
 
       if (houseId === null || !Number.isFinite(houseId) || houseId <= 0)
@@ -221,7 +237,10 @@ export class BetTextService {
           ? String(telegramContext.chat.id)
           : undefined,
       };
-      const aposta = await this.betService.createBet(apostaData, tipId, source);
+      const accountStakes: AccountStake[] | null = multi
+        ? splitStake(apostaData.stake, accounts)
+        : null;
+      const aposta = await this.betService.createBet(apostaData, tipId, source, accountStakes);
 
       let houseName = 'N/A';
       if (resolvedHouse && resolvedHouse.id === aposta.houseId) houseName = resolvedHouse.name;
@@ -265,7 +284,7 @@ export class BetTextService {
 
       if (silent) return aposta;
       await ctx.reply(
-        `${duplicado}✅ Aposta salva!\n\n🎮 Jogo: ${aposta.game}\n🕐 Planilhado: ${horario}${inicio}\n💰 Stake: R$ ${aposta.stake}\n📈 Odd: ${aposta.odd}\n🏆 Mercado: ${aposta.market}\n⚽ Esporte: ${aposta.sport}\n🏢 Casa: ${houseName}`,
+        `${duplicado}✅ Aposta salva!\n\n🎮 Jogo: ${aposta.game}\n🕐 Planilhado: ${horario}${inicio}\n💰 Stake: R$ ${aposta.stake}${contasLinha(accountStakes)}\n📈 Odd: ${aposta.odd}\n🏆 Mercado: ${aposta.market}\n⚽ Esporte: ${aposta.sport}\n🏢 Casa: ${houseName}`,
         replyToMessageId
           ? { reply_parameters: { message_id: replyToMessageId } }
           : undefined,
@@ -304,6 +323,30 @@ export class BetTextService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Confirmação do "Planilhar nas N contas": quanto vai em cada conta ativa,
+   * com a mesma conta do planilhar (banca × %, cortada no limite somado).
+   * null quando a tip não dá pra planilhar assim (sem casa, sem stake).
+   */
+  async previewAccounts(telegramUserId: number, text: string) {
+    const user = await this.usersService.findByTelegramUserId(telegramUserId);
+    if (!user) return { error: 'UNLINKED' as const };
+    const house = await this.houseService.findHouseFromText(text);
+    const accounts = await this.accountService.active(user.id, house?.id);
+    if (!house || !accounts.length) return { error: 'SEM_CONTAS' as const };
+    let stake = extractRecommendedStakeFromText(text) ?? NaN;
+    const percent = extractPercent(text);
+    if (percent !== null) {
+      const banca = await this.usersService.getUserStake(user.id);
+      if (banca !== null) stake = (percent / 100) * banca;
+    }
+    const limit = totalLimit(extractLimitFromText(text), accounts.length);
+    if (limit !== null) stake = Math.min(stake, limit);
+    if (!Number.isFinite(stake) || stake <= 0) return { error: 'SEM_STAKE' as const };
+    const total = Number(stake.toFixed(2));
+    return { house, total, parts: splitStake(total, accounts) };
   }
 
   // Print de bilhete + legenda com o nome da casa. A IA só extrai os dados —
@@ -862,4 +905,10 @@ export function pickPhotoSize<T extends { width: number; height: number }>(
     sorted.find((s) => Math.max(s.width, s.height) >= 1100) ??
     sorted[sorted.length - 1]
   );
+}
+
+// Linha extra do "✅ Aposta salva!" quando a stake foi dividida entre contas.
+function contasLinha(parts: AccountStake[] | null): string {
+  if (!parts || parts.length < 2) return '';
+  return '\n👥 ' + parts.map((p) => `${p.name} R$ ${p.stake.toFixed(2).replace('.', ',')}`).join(' · ');
 }
