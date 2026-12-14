@@ -22,6 +22,9 @@ import {
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
 import { HouseService } from '../house/house.service';
+import { HouseAccountService } from '../house/house-account.service';
+import { isMultiAccount, totalLimit, type ActiveAccount } from '../house/house-accounts.util';
+import { accountsLine } from './utils/tip-keyboard.util';
 import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { TipDeliverySyncService } from './tip-delivery-sync.service';
@@ -53,6 +56,7 @@ export class TipFanoutService {
     private readonly tipsGroup: TipsGroupService,
     private readonly houseService: HouseService,
     private readonly deliverySync: TipDeliverySyncService,
+    private readonly accountService: HouseAccountService,
   ) {}
 
   isTipsGroup(chatId: number): boolean {
@@ -122,6 +126,11 @@ export class TipFanoutService {
     // Casa principal da tip, pra quem recusou ela no Perfil.
     const house = await this.houseService.findHouseFromText(text).catch(() => null);
 
+    // Múltiplas contas na casa da tip, de todo mundo de uma vez.
+    const accountsByUser = await this.accountService
+      .activeByUser(house?.id)
+      .catch(() => new Map<number, ActiveAccount[]>());
+
     const destinatarios = users.filter(
       (user) =>
         (percent === null ||
@@ -156,6 +165,7 @@ export class TipFanoutService {
         limit,
         showKeyboard,
         refusedHouseDecision(house?.id, user) === 'warn' ? house?.name : undefined,
+        accountsByUser.get(user.id) ?? [],
       );
     });
   }
@@ -186,6 +196,8 @@ export class TipFanoutService {
     showKeyboard = true,
     // Casa que o usuário recusou no Perfil (modo aviso): vai no fim da cópia.
     refusedHouseName?: string,
+    // Contas ativas do usuário na casa da tip. Sem isso (reenvio avulso) busca.
+    accounts?: ActiveAccount[],
   ) {
     // NUMERIC do Postgres volta como string via pg — mesmo pra uma tip que
     // acabou de ser inserida com um number — então normaliza antes de fazer
@@ -205,6 +217,19 @@ export class TipFanoutService {
     let outgoingText = baseText;
     let outgoingEntities: MessageEntity[] | undefined = baseEntities;
     try {
+      if (accounts === undefined) {
+        const house = await this.houseService.findHouseFromText(originalText).catch(() => null);
+        accounts = await this.accountService.active(user.id, house?.id).catch(() => []);
+      }
+      // Múltiplas contas: o 🚦 vale em cada conta ativa, então a 🎯 sai com o
+      // limite somado e a cópia ganha a linha 👥, que troca o Planilhar por
+      // "Planilhar nas N contas" (o teclado sai do texto).
+      const multi = isMultiAccount(accounts);
+      if (multi) {
+        baseText = `${baseText}\n${accountsLine(accounts.length, limit)}`;
+        limit = totalLimit(limit, accounts.length);
+        outgoingText = baseText;
+      }
       if (percent !== null && userStake === null) {
         // Sem banca não existe recomendação: o Planilhar pede o /stake em vez
         // de gravar uma stake calculada sobre um valor inventado.

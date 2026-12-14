@@ -6,6 +6,24 @@ import { extractAltHouses } from './alt-house.util';
 import { extractHouseFromText } from './tip-extractors.util';
 import { frontUrl } from '../../common/utils/front-url';
 
+/**
+ * Linha da cópia pra quem tem 2+ contas ativas na casa da tip. É ela que o
+ * teclado lê (o "↩️ Voltar" refaz o teclado só pelo texto), então o formato
+ * "👥 N contas" no começo não pode mudar.
+ */
+export function accountsLine(count: number, limit: number | null): string {
+  if (limit === null) return `👥 ${count} contas nessa casa`;
+  const each = limit.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const total = (limit * count).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `👥 ${count} contas · R$ ${each} por conta = R$ ${total}`;
+}
+
+/** Quantas contas a linha 👥 da cópia diz; null = conta única. */
+export function accountsFromText(text?: string): number | null {
+  const m = text?.match(/^\s*👥 (\d+) contas/m);
+  return m ? Number(m[1]) : null;
+}
+
 // Telegram corta o texto do botão; nome de casa longo não precisa caber todo.
 const shortName = (name: string) =>
   name.length > 18 ? `${name.slice(0, 17)}…` : name;
@@ -33,11 +51,30 @@ export function tipsCopyKeyboard(
           .filter((alt) => alt.name.toLowerCase() !== house?.toLowerCase())
       : [];
   const refused = !!text && /^\s*🚫 Você recusou a /m.test(text);
+  // Múltiplas contas: o Planilhar abre a confirmação conta por conta.
+  const contas = tipId !== undefined ? accountsFromText(text) : null;
 
   const actions: InlineKeyboardButton[] = [
     editButton(tipId),
     { text: '❌', callback_data: `aposta_caiu${suffix}` },
   ];
+  if (contas !== null && !refused) {
+    const rows: InlineKeyboardButton[][] = [
+      [{ text: `👥 Planilhar nas ${contas} contas`, callback_data: `contas${suffix}` }],
+    ];
+    if (alts.length)
+      rows.push(
+        ...chunk(
+          alts.map((alt) => ({
+            text: `Planilhar na ${shortName(alt.name)}`,
+            callback_data: `planilhar_alt${suffix}:${alt.i}`,
+          })),
+          2,
+        ),
+      );
+    rows.push(actions);
+    return { inline_keyboard: rows };
+  }
   if (!alts.length)
     return {
       inline_keyboard: [

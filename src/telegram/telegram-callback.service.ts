@@ -27,6 +27,8 @@ import { altHouseText, extractAltHouses } from './utils/alt-house.util';
 import { callbackData, callbackMessage, senderId, type BotContext } from './utils/bot-context';
 import { frontUrl } from '../common/utils/front-url';
 import { errorArgs } from '../common/utils/log';
+import { brl } from '../house/house-accounts.util';
+import { accountsAlert, CONFIRM_RE, confirmPrefix } from './utils/accounts-confirm.util';
 
 
 // Dispatcher de callback_query: os botões da cópia individual (Planilhar /
@@ -113,21 +115,78 @@ export class TelegramCallbackService {
       return;
     }
 
+    // "👥 Planilhar nas N contas": a cópia ganha por cima quanto vai em cada
+    // conta, com Registrar e Voltar. Nada é gravado aqui.
+    if (action === 'contas' || action === 'contas_voltar') {
+      if (!text || tipId === null) {
+        await ctx.answerCbQuery('❌ Não consegui ler o texto da mensagem.');
+        return;
+      }
+      const limpo = withoutPrefix(body, CONFIRM_RE);
+      try {
+        if (action === 'contas_voltar') {
+          await editBody(limpo, this.tipFanoutService.tipsCopyKeyboard(tipId, limpo.text));
+          await ctx.answerCbQuery('↩️ Voltando');
+          return;
+        }
+        const preview = await this.betTextService.previewAccounts(fromId, limpo.text);
+        if ('error' in preview) {
+          await ctx.answerCbQuery(
+            preview.error === 'UNLINKED'
+              ? '❌ Conta não vinculada.'
+              : preview.error === 'SEM_CONTAS'
+                ? '❌ Essa casa não tem conta ativa. Confira em Casas no app.'
+                : '❌ Não deu pra calcular a stake. Defina a banca com /stake.',
+            { show_alert: true },
+          );
+          return;
+        }
+        const n = preview.parts.length;
+        await editBody(withPrefix(limpo, confirmPrefix(preview.parts, preview.total)), {
+          inline_keyboard: [
+            [
+              {
+                text: `✅ Registrar R$ ${brl(preview.total)} em ${n} ${n === 1 ? 'conta' : 'contas'}`,
+                callback_data: `contas_ok:${tipId}`,
+              },
+            ],
+            [{ text: '↩️ Voltar', callback_data: `contas_voltar:${tipId}` }],
+          ],
+        });
+        await ctx.answerCbQuery();
+      } catch (err) {
+        this.logger.error(...errorArgs('❌ Erro na confirmação por conta', err));
+        await ctx.answerCbQuery('❌ Erro ao montar a confirmação.');
+      }
+      return;
+    }
+
     // planilhar_ts é o mesmo Planilhar, só que o arg não é tipId e sim o
     // horário (unix) da mensagem que originou o card — usado pelo fluxo de
     // print, onde a aposta deve ficar com a hora da foto e não a do clique.
     // planilhar_alt:<tipId>:<i> é o Planilhar da casa alternativa da tip
     // ("🔗 Abrir na Stake · 🏷 1,92 …"): grava com a casa, a odd e a stake
     // dela, pra quem recusou a principal ou pegou em outra casa.
-    if (action === 'planilhar' || action === 'planilhar_ts' || action === 'planilhar_alt') {
+    // contas_ok:<tipId> é o Registrar da confirmação por conta: o mesmo
+    // Planilhar, sem a confirmação por cima.
+    if (
+      action === 'planilhar' ||
+      action === 'planilhar_ts' ||
+      action === 'planilhar_alt' ||
+      action === 'contas_ok'
+    ) {
       if (!text) {
         await ctx.answerCbQuery('❌ Não consegui ler o texto da mensagem.');
         return;
       }
       const isTs = action === 'planilhar_ts';
       const isAlt = action === 'planilhar_alt';
-      const alt = isAlt ? extractAltHouses(text)[args[1] ?? -1] : undefined;
-      const betText = isAlt ? altHouseText(text, args[1] ?? -1) : text;
+      // Tip do canal na casa principal: divide entre as contas ativas.
+      const splitAccounts = action === 'planilhar' || action === 'contas_ok';
+      const tipBody = splitAccounts ? withoutPrefix(body, CONFIRM_RE) : body;
+      const tipText = tipBody.text;
+      const alt = isAlt ? extractAltHouses(tipText)[args[1] ?? -1] : undefined;
+      const betText = isAlt ? altHouseText(tipText, args[1] ?? -1) : tipText;
       if (!betText || (isAlt && !alt)) {
         await ctx.answerCbQuery('❌ Não achei essa casa na mensagem.');
         return;
@@ -180,7 +239,9 @@ export class TelegramCallbackService {
             telegramChatId: String(previewMessage.chat.id),
           },
           !(isTs && !!linkTipId),
+          splitAccounts,
         );
+        const contas = aposta?.accountStakes?.length ?? 0;
         // Só o caminho "print vinculado a uma pendência" ganha Ver aposta /
         // Desfazer — é o único onde a confirmação do usuário tirou algo do
         // /pendentes e pode precisar ser revertida.
@@ -194,12 +255,14 @@ export class TelegramCallbackService {
             'planilhado',
           );
         const novo = withPrefix(
-          body,
+          tipBody,
           vinculado
             ? '✅ PLANILHADO (pendência vinculada)\n\n'
             : alt
               ? `✅ PLANILHADO na ${alt.name}\n\n`
-              : '✅ PLANILHADO\n\n',
+              : contas >= 2
+                ? `✅ PLANILHADO · ${contas} contas\n\n`
+                : '✅ PLANILHADO\n\n',
         );
         const doneKeyboard = vinculado
           ? {
@@ -225,13 +288,17 @@ export class TelegramCallbackService {
             };
         // A aposta já está gravada: editar o card e responder o clique são
         // duas idas independentes ao Telegram, então vão juntas.
+        if (contas >= 2 && doneKeyboard.inline_keyboard[0]?.[0]?.text === '✅ Planilhado')
+          doneKeyboard.inline_keyboard[0][0].text = `✅ Planilhado (${contas})`;
         await Promise.all([
           editBody(novo, doneKeyboard),
           ctx.answerCbQuery(
             aposta?.duplicate.isPotentialDuplicate
               ? '⚠️ Planilhado, mas parece duplicada: você planilhou uma igual há pouco.'
-              : '✅ Planilhado!',
-            aposta?.duplicate.isPotentialDuplicate ? { show_alert: true } : undefined,
+              : contas >= 2 && aposta
+                ? accountsAlert(aposta.accountStakes!, aposta, aposta.houseName ?? '')
+                : '✅ Planilhado!',
+            aposta?.duplicate.isPotentialDuplicate || contas >= 2 ? { show_alert: true } : undefined,
           ),
         ]);
       } catch (err) {
@@ -496,6 +563,10 @@ export class TelegramCallbackService {
               delivery?.text ?? tip.text,
               delivery?.messageId ?? msg?.message_id,
               tipId,
+              undefined,
+              undefined,
+              false,
+              true,
             );
             await this.tipFanoutService.markDeliveredMessage(
               user,

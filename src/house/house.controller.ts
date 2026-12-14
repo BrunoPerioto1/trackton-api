@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseIntPipe, Query, Header, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Header, HttpCode, HttpStatus, Param, ParseIntPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import {
   ApiOperation,
@@ -9,6 +9,8 @@ import {
   ApiBearerAuth,
 } from '@nestjs/swagger';
 import { HouseService } from './house.service';
+import { HouseAccountService } from './house-account.service';
+import { CreateHouseAccountDto, HouseAccountDto, UpdateHouseAccountDto } from './dto/house-account.dto';
 import { HouseFilterRequestDto } from './dto/house.filter.dto';
 import { UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
@@ -17,7 +19,52 @@ import { User } from '../common/decorators/user.decorator';
 @ApiTags('Casas de Aposta')
 @Controller('house')
 export class HouseController {
-  constructor(private readonly houseService: HouseService) {}
+  constructor(
+    private readonly houseService: HouseService,
+    private readonly accountService: HouseAccountService,
+  ) {}
+
+  // Múltiplas contas na mesma casa. Ficam antes de ':id', que tomaria
+  // "accounts" por um id.
+  @Get('accounts')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Contas do usuário em cada casa' })
+  @ApiResponse({ status: 200, type: [HouseAccountDto] })
+  listAccounts(@User('userId') userId: number) {
+    return this.accountService.list(userId);
+  }
+
+  @Post('accounts')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Adiciona uma conta numa casa' })
+  @ApiResponse({ status: 201, type: HouseAccountDto })
+  createAccount(@Body() body: CreateHouseAccountDto, @User('userId') userId: number) {
+    return this.accountService.create(userId, body.houseId, body.name);
+  }
+
+  @Patch('accounts/:id')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Renomeia, pausa ou reativa uma conta' })
+  @ApiResponse({ status: 200, type: HouseAccountDto })
+  updateAccount(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: UpdateHouseAccountDto,
+    @User('userId') userId: number,
+  ) {
+    return this.accountService.update(userId, id, body);
+  }
+
+  @Delete('accounts/:id')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove uma conta (as apostas antigas guardam o nome dela)' })
+  removeAccount(@Param('id', ParseIntPipe) id: number, @User('userId') userId: number) {
+    return this.accountService.remove(userId, id);
+  }
 
   @Get('balances')
   @UseGuards(AuthGuard('jwt'))

@@ -3,6 +3,15 @@ import { TipsRepository } from '../infra/repository/tips.repository';
 import { UsersService } from '../users/users.service';
 import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { HouseService } from '../house/house.service';
+import { HouseAccountService } from '../house/house-account.service';
+import {
+  isMultiAccount,
+  splitStake,
+  sumStakes,
+  totalLimit,
+  type ActiveAccount,
+} from '../house/house-accounts.util';
+import type { AccountStake } from '../db_types/Bet';
 import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { extractAltHouses } from '../telegram/utils/alt-house.util';
@@ -66,6 +75,7 @@ export class TipsService {
     private readonly usersService: UsersService,
     private readonly betService: BetService,
     private readonly houseService: HouseService,
+    private readonly accountService: HouseAccountService,
     private readonly sportEventRepository: SportEventRepository,
     private readonly deliverySync: TipDeliverySyncService,
   ) {}
@@ -106,7 +116,18 @@ export class TipsService {
         'Não reconheci a casa dessa tip. Escolha a casa em Editar.',
       );
 
-    const stake = overrides.stake ?? (await this.resolveStake(tip, userId, delivery?.text));
+    // Múltiplas contas: a tela manda quanto foi em cada uma; sem isso, quem
+    // tem 2+ ativas tem a stake (com o limite somado) dividida igual.
+    const accounts = await this.accountService.active(userId, houseId);
+    let accountStakes: AccountStake[] | null = null;
+    let stake: number | null;
+    if (overrides.accounts?.length) {
+      accountStakes = pickAccountStakes(overrides.accounts, accounts);
+      stake = sumStakes(accountStakes);
+    } else {
+      stake = overrides.stake ?? (await this.resolveStake(tip, userId, delivery?.text, accounts));
+      if (stake !== null && isMultiAccount(accounts)) accountStakes = splitStake(stake, accounts);
+    }
     if (stake === null)
       throw new BadRequestException(
         'Não consegui calcular a stake dessa tip. Informe o valor em Editar ou defina sua banca no Perfil.',
@@ -130,6 +151,7 @@ export class TipsService {
         } as any,
         tipId,
         { source: 'app', sourceType: 'manual' },
+        accountStakes,
       );
       // A cópia da tip no Telegram continuava "pendente" com Planilhar ativo
       // depois de planilhar pelo app. Casa trocada em Editar (pegou em outra
@@ -160,7 +182,16 @@ export class TipsService {
     tip: { text: string; percent: number | null },
     userId: number,
     deliveryText: string | undefined,
+    accounts: ActiveAccount[] = [],
   ): Promise<number | null> {
+    // Com 2+ contas o 🚦 vale em cada uma. A 🎯 da entrega pode ter saído
+    // antes da conta nova, então a conta é refeita com o limite somado.
+    if (isMultiAccount(accounts)) {
+      const banca = await this.usersService.getUserStake(userId);
+      const limit = fromDelivery(deliveryText, tip.text, extractLimitFromText);
+      const multi = computeStake(tip.percent, totalLimit(limit, accounts.length), banca);
+      if (multi !== null) return multi;
+    }
     const delivered = extractRecommendedStakeFromText(deliveryText ?? '');
     if (delivered !== null) return delivered;
     const banca = await this.usersService.getUserStake(userId);
@@ -200,7 +231,7 @@ export class TipsService {
     // caso comum), a página inteira sai do banco já cortada.
     const filtraCasa = !!houseIds?.length;
 
-    const [counts, pendentes, pageRows, banca, houses] = await Promise.all([
+    const [counts, pendentes, pageRows, banca, houses, accountsByHouse] = await Promise.all([
       this.tipsRepository.countByStatus(uid, minPercentFilter),
       // Só pra somar a stake das pendentes: é o conjunto pequeno (janela de 48h).
       this.tipsRepository.findListRows(uid, minPercentFilter, { status: 'pending' }),
@@ -212,6 +243,7 @@ export class TipsService {
       ),
       this.usersService.getUserStake(userId),
       this.houseService.getAllHouses(),
+      this.accountService.activeByHouse(userId),
     ]);
 
     // Poucos nomes de casa distintos se repetem em milhares de tips, e o
@@ -234,7 +266,13 @@ export class TipsService {
       // Sem entrega (tip anterior ao vínculo, ou filtrada na hora do fan-out)
       // refaz a mesma conta — é o que o Planilhar usaria de qualquer forma, e
       // o campo da tela precisa abrir preenchido pra valer a pena.
+      // Múltiplas contas: o limite vale em cada conta ativa, e a 🎯 da
+      // entrega pode ser de antes da conta nova; refaz com o limite somado.
+      const accountCount = houseId !== null ? (accountsByHouse.get(houseId)?.length ?? 0) : 0;
+      const multiStake =
+        accountCount >= 2 ? computeStake(row.percent, totalLimit(limit, accountCount), banca) : null;
       const stake =
+        multiStake ??
         extractRecommendedStakeFromText(row.deliveryText ?? '') ??
         computeStake(row.percent, limit, banca);
 
@@ -278,8 +316,10 @@ export class TipsService {
         odd,
         percent: row.percent != null ? Number(row.percent) : null,
         limit,
+        accountCount,
         recommendedStake: stake,
         potentialProfit:
+          (multiStake !== null && odd !== null ? Number((multiStake * odd - multiStake).toFixed(2)) : null) ??
           extractPotentialProfitFromText(row.deliveryText ?? '') ??
           (stake !== null && odd !== null ? Number((stake * odd - stake).toFixed(2)) : null),
         link: extractLinkFromText(row.text),
@@ -443,6 +483,22 @@ export class TipsService {
   async findDelivery(tipId: number, userId: number) {
     return this.tipsRepository.findDelivery(tipId as TipId, userId as UserId);
   }
+}
+
+// O que a tela mandou por conta, conferido contra as contas ativas da casa:
+// conta de outra casa, pausada ou repetida é recusada.
+function pickAccountStakes(
+  chosen: { accountId: number; stake: number }[],
+  active: ActiveAccount[],
+): AccountStake[] {
+  const seen = new Set<number>();
+  return chosen.map(({ accountId, stake }) => {
+    const account = active.find((a) => a.id === accountId);
+    if (!account || seen.has(accountId))
+      throw new BadRequestException('Conta inválida pra essa casa. Confira as contas em Casas.');
+    seen.add(accountId);
+    return { accountId, name: account.name, stake: Number(Number(stake).toFixed(2)) };
+  });
 }
 
 // Mesma conta do processBetText do bot: a tip carrega só a % da banca, o

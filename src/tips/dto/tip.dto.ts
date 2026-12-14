@@ -7,6 +7,9 @@ import {
   IsPositive,
   IsString,
   Max,
+  ArrayMaxSize,
+  ArrayMinSize,
+  ValidateNested,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -60,6 +63,20 @@ export class TipFilterDto {
   perPage = 30;
 }
 
+export class PlanilharAccountDto {
+  @ApiProperty({ description: 'Conta da casa (GET /house/accounts)' })
+  @Type(() => Number)
+  @IsInt()
+  @IsPositive()
+  accountId!: number;
+
+  @ApiProperty({ description: 'Quanto foi nessa conta' })
+  @Type(() => Number)
+  @IsNumber()
+  @IsPositive()
+  stake!: number;
+}
+
 // Todos opcionais: sem nada no corpo, planilha exatamente como o bot faria.
 // O "Editar" da tela manda só o que o usuário mexeu.
 export class PlanilharTipDto {
@@ -87,6 +104,18 @@ export class PlanilharTipDto {
   @IsInt()
   @IsPositive()
   houseId?: number;
+
+  @ApiPropertyOptional({
+    type: [PlanilharAccountDto],
+    description:
+      'Múltiplas contas: quanto foi em cada conta ativa da casa. A stake da aposta vira a soma e ignora `stake`. Sem isso, quem tem 2+ contas ativas tem a stake dividida em partes iguais.',
+  })
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @ArrayMinSize(1)
+  @ArrayMaxSize(10)
+  @Type(() => PlanilharAccountDto)
+  accounts?: PlanilharAccountDto[];
 }
 
 export class TipAltHouseDto {
@@ -161,8 +190,14 @@ export class TipItemDto {
   })
   percent!: number | null;
 
-  @ApiProperty({ nullable: true, description: 'Limite da aposta sugerido' })
+  @ApiProperty({ nullable: true, description: 'Limite da aposta sugerido (por conta)' })
   limit!: number | null;
+
+  @ApiProperty({
+    description:
+      'Contas ativas do usuário na casa da tip. Com 2 ou mais, o limite vale em cada uma e a stake recomendada já usa o limite somado.',
+  })
+  accountCount!: number;
 
   @ApiProperty({
     nullable: true,

@@ -267,6 +267,12 @@ export class BetItem {
   })
   eventStartAt?: Date | null;
 
+  @ApiPropertyOptional({
+    description: 'Divisão entre as contas da casa (múltiplas contas). null = conta única.',
+    nullable: true,
+  })
+  accountStakes?: { accountId: number; name: string; stake: number }[] | null;
+
   @ApiPropertyOptional({ description: 'ID do resultado da aposta' })
   resultId?: number;
 

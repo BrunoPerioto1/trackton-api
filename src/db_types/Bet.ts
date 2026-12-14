@@ -6,6 +6,12 @@ import type { SportId } from "./Sports";
 
 export type BetId = number & { __type: "BetId" };
 
+export interface AccountStake {
+  accountId: number;
+  name: string;
+  stake: number;
+}
+
 export default interface BetsTable {
   id: ColumnType<BetId, BetId | undefined, never>;
   source: ColumnType<
@@ -39,6 +45,10 @@ export default interface BetsTable {
   eventProvider: ColumnType<string | null, string | null | undefined, string | null>;
   eventStartAt: ColumnType<Date | null, Date | null | undefined, Date | null>;
   eventMatchConfidence: ColumnType<number | null, number | null | undefined, number | null>;
+  // Quanto foi em cada conta da casa (múltiplas contas). null = conta única.
+  // Insert/update mandam o JSON já serializado: o pg converte array JS em
+  // array do Postgres, não em jsonb.
+  accountStakes: ColumnType<AccountStake[] | null, string | null | undefined, string | null>;
   // Soft delete: apagar so' preenche isto. Toda leitura filtra `deletedAt is null`.
   deletedAt: ColumnType<Date | null, Date | null | undefined, Date | null>;
   createdAt: ColumnType<Date, Date | undefined, never>;
