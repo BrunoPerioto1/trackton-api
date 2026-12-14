@@ -7,15 +7,16 @@ import { extractHouseFromText } from './tip-extractors.util';
 import { frontUrl } from '../../common/utils/front-url';
 
 /**
- * Linha da cópia pra quem tem 2+ contas ativas na casa da tip. É ela que o
- * teclado lê (o "↩️ Voltar" refaz o teclado só pelo texto), então o formato
- * "👥 N contas" no começo não pode mudar.
+ * Linha da cópia quando a 🎯 passa do 🚦 de uma conta e precisa de outra:
+ * quanto vai em cada uma. É ela que o teclado lê (o "↩️ Voltar" refaz o
+ * teclado só pelo texto), então o formato "👥 N contas" no começo não pode
+ * mudar.
  */
-export function accountsLine(count: number, limit: number | null): string {
-  if (limit === null) return `👥 ${count} contas nessa casa`;
-  const each = limit.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const total = (limit * count).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `👥 ${count} contas · R$ ${each} por conta = R$ ${total}`;
+export function accountsLine(parts: readonly { stake: number }[]): string {
+  const valores = parts
+    .map((p) => `R$ ${p.stake.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+    .join(' + ');
+  return `👥 ${parts.length} contas · ${valores}`;
 }
 
 /** Quantas contas a linha 👥 da cópia diz; null = conta única. */

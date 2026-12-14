@@ -14,10 +14,46 @@ export function isMultiAccount(accounts: readonly unknown[] | null | undefined):
   return (accounts?.length ?? 0) >= 2;
 }
 
-/** O 🚦 da tip vale por conta: R$ 50 com 2 contas ativas = R$ 100 no total. */
+/** O 🚦 da tip vale por conta: R$ 50 com 2 contas ativas = até R$ 100 no total. */
 export function totalLimit(limit: number | null, accounts: number): number | null {
   if (limit === null) return null;
   return Number((limit * Math.max(1, accounts)).toFixed(2));
+}
+
+/**
+ * Quantas contas a stake precisa. A segunda conta só entra quando a stake
+ * passa do 🚦 de uma conta: R$ 70 com limite de R$ 50 = 2 contas; R$ 70 com
+ * limite de R$ 10.000 (ou sem limite) = 1 conta.
+ */
+export function accountsNeeded(stake: number, limit: number | null, available: number): number {
+  if (available < 2 || limit === null || !(limit > 0) || !Number.isFinite(stake)) return 1;
+  const cents = Math.round(stake * 100);
+  const perAccount = Math.round(limit * 100);
+  if (cents <= perAccount) return 1;
+  return Math.min(available, Math.ceil(cents / perAccount));
+}
+
+/**
+ * Reparte a stake entre as contas só quando o 🚦 de uma não basta: enche a
+ * primeira até o limite e o resto vai pra seguinte (R$ 70 com limite de R$ 50
+ * = R$ 50 + R$ 20). Cabendo numa conta, sai uma parte só, na primeira. O que
+ * passar do limite somado (não acontece com a stake já cortada) fica na
+ * última, pra soma das partes ser sempre a stake.
+ */
+export function allocateStake(
+  total: number,
+  accounts: readonly ActiveAccount[],
+  limit: number | null,
+): AccountStake[] {
+  if (!accounts.length) return [];
+  const n = accountsNeeded(total, limit, accounts.length);
+  let left = Math.round(total * 100);
+  const perAccount = limit !== null ? Math.round(limit * 100) : left;
+  return accounts.slice(0, n).map((account, i) => {
+    const cents = i === n - 1 ? left : Math.min(left, perAccount);
+    left -= cents;
+    return { accountId: account.id, name: account.name, stake: cents / 100 };
+  });
 }
 
 /**

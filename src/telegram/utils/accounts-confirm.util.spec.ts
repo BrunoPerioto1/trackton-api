@@ -7,7 +7,7 @@ const parts = [
   { accountId: 1, name: 'Conta 1', stake: 50 },
   { accountId: 2, name: 'Conta 2', stake: 50 },
 ];
-const tip = `🏠 Bet365\n🆚 Flamengo x Palmeiras\n⚽️ Futebol\n📌 Mais de 2.5 gols\n🏷 1,85\n🚦 R$ 50,00\n${accountsLine(2, 50)}\n\n🎯 Apostar R$ 100,00\n💰 Lucro R$ 85,00`;
+const tip = `🏠 Bet365\n🆚 Flamengo x Palmeiras\n⚽️ Futebol\n📌 Mais de 2.5 gols\n🏷 1,85\n🚦 R$ 50,00\n${accountsLine([{ stake: 50 }, { stake: 20 }])}\n\n🎯 Apostar R$ 70,00\n💰 Lucro R$ 59,50`;
 
 describe('confirmação por conta', () => {
   it('monta a confirmação e sai inteira, devolvendo a tip', () => {
@@ -31,9 +31,8 @@ describe('confirmação por conta', () => {
 });
 
 describe('linha 👥 e teclado', () => {
-  it('a linha diz o valor por conta e o total', () => {
-    expect(accountsLine(2, 50)).toBe('👥 2 contas · R$ 50,00 por conta = R$ 100,00');
-    expect(accountsLine(3, null)).toBe('👥 3 contas nessa casa');
+  it('a linha diz quanto vai em cada conta', () => {
+    expect(accountsLine([{ stake: 50 }, { stake: 20 }])).toBe('👥 2 contas · R$ 50,00 + R$ 20,00');
   });
 
   it('lê quantas contas a cópia tem', () => {
@@ -56,7 +55,7 @@ describe('linha 👥 e teclado', () => {
 describe('a linha 👥 não confunde a leitura da tip', () => {
   it('limite, stake e odd continuam os do canal/entrega', () => {
     expect(x.extractLimitFromText(tip)).toBe(50);
-    expect(x.extractRecommendedStakeFromText(tip)).toBe(100);
+    expect(x.extractRecommendedStakeFromText(tip)).toBe(70);
     expect(x.extractOddFromText(tip)).toBe(1.85);
     expect(x.parseBetLocal(tip)?.market).toBe('Mais de 2.5 gols');
   });

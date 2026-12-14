@@ -27,7 +27,7 @@ import type { NewBetEvent } from '../db_types/BetEvents';
 import { calculateProfit } from '../common/utils/bet.utils';
 import { BetFilterDto } from './dto/bet-filter.dto';
 import type { AccountStake, BetId, NewBet, UpdateBet } from '../db_types/Bet';
-import { splitStake } from '../house/house-accounts.util';
+import { allocateStake } from '../house/house-accounts.util';
 import type { BettingHouseId } from '../db_types/BettingHouse';
 import type { UserId } from '../db_types/Users';
 import type { TipId } from '../db_types/Tips';
@@ -305,15 +305,17 @@ export class BetService {
         pernas = resolved.pernas;
       }
 
-      // Stake nova numa aposta dividida entre contas: redivide igual entre as
-      // mesmas contas, senão as partes deixam de somar a stake.
+      // Stake nova numa aposta dividida entre contas: reparte nas mesmas
+      // contas com o mesmo teto (a maior parte, que era o 🚦 por conta),
+      // senão as partes deixam de somar a stake. Cabendo numa só, deixa de
+      // ser dividida.
       if (updateData.stake !== undefined && current.accountStakes?.length) {
-        patch.accountStakes = JSON.stringify(
-          splitStake(
-            Number(updateData.stake),
-            current.accountStakes.map((a) => ({ id: a.accountId, name: a.name })),
-          ),
+        const parts = allocateStake(
+          Number(updateData.stake),
+          current.accountStakes.map((a) => ({ id: a.accountId, name: a.name })),
+          Math.max(...current.accountStakes.map((a) => Number(a.stake))),
         );
+        patch.accountStakes = parts.length >= 2 ? JSON.stringify(parts) : null;
       }
 
       if (touchesProfitInput && current.resultId != null) {

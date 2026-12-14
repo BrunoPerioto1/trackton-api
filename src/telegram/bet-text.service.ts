@@ -10,7 +10,7 @@ import { CreateBetDto } from '../bet/dto/bet.dto';
 import { UsersService } from '../users/users.service';
 import { HouseService } from '../house/house.service';
 import { HouseAccountService } from '../house/house-account.service';
-import { isMultiAccount, splitStake, totalLimit } from '../house/house-accounts.util';
+import { allocateStake, isMultiAccount, totalLimit } from '../house/house-accounts.util';
 import type { AccountStake } from '../db_types/Bet';
 import { TipFanoutService } from './tip-fanout.service';
 import {
@@ -136,8 +136,8 @@ export class BetTextService {
     // silent: o card já mostra "✅ Planilhado" + "👁 Ver resposta"; não manda
     // o reply "✅ Aposta salva!" (quem chama avisa duplicidade no clique).
     silent = false,
-    // Tip do canal: com 2+ contas ativas na casa o 🚦 vale em cada uma e a
-    // stake é dividida entre elas. Print e texto solto ficam de fora (a stake
+    // Tip do canal: com 2+ contas ativas na casa o 🚦 vale em cada uma, e a
+    // stake só vai pra outra conta no que passar do limite da primeira. Print e texto solto ficam de fora (a stake
     // ali é o que foi apostado numa conta só).
     splitAccounts = false,
   ) {
@@ -193,7 +193,8 @@ export class BetTextService {
 
       const accounts = splitAccounts ? await this.accountService.active(user.id, houseId) : [];
       const multi = isMultiAccount(accounts);
-      const limit = totalLimit(extractLimitFromText(userMessage), multi ? accounts.length : 1);
+      const perAccount = extractLimitFromText(userMessage);
+      const limit = totalLimit(perAccount, multi ? accounts.length : 1);
       // A 🎯 da cópia pode ter saído antes da conta nova (cortada no limite
       // de uma conta só): refaz banca × % com o limite somado.
       if (multi && percent !== null) {
@@ -237,9 +238,9 @@ export class BetTextService {
           ? String(telegramContext.chat.id)
           : undefined,
       };
-      const accountStakes: AccountStake[] | null = multi
-        ? splitStake(apostaData.stake, accounts)
-        : null;
+      // A conta seguinte só entra quando a stake passa do 🚦 de uma conta.
+      const parts = multi ? allocateStake(apostaData.stake, accounts, perAccount) : [];
+      const accountStakes: AccountStake[] | null = parts.length >= 2 ? parts : null;
       const aposta = await this.betService.createBet(apostaData, tipId, source, accountStakes);
 
       let houseName = 'N/A';
@@ -326,8 +327,9 @@ export class BetTextService {
   }
 
   /**
-   * Confirmação do "Planilhar nas N contas": quanto vai em cada conta ativa,
-   * com a mesma conta do planilhar (banca × %, cortada no limite somado).
+   * Confirmação do "Planilhar nas N contas": quanto vai em cada conta, com a
+   * mesma conta do planilhar (banca × %, cortada no limite somado; a conta
+   * seguinte só entra no que passar do 🚦 da anterior).
    * null quando a tip não dá pra planilhar assim (sem casa, sem stake).
    */
   async previewAccounts(telegramUserId: number, text: string) {
@@ -342,11 +344,12 @@ export class BetTextService {
       const banca = await this.usersService.getUserStake(user.id);
       if (banca !== null) stake = (percent / 100) * banca;
     }
-    const limit = totalLimit(extractLimitFromText(text), accounts.length);
+    const perAccount = extractLimitFromText(text);
+    const limit = totalLimit(perAccount, accounts.length);
     if (limit !== null) stake = Math.min(stake, limit);
     if (!Number.isFinite(stake) || stake <= 0) return { error: 'SEM_STAKE' as const };
     const total = Number(stake.toFixed(2));
-    return { house, total, parts: splitStake(total, accounts) };
+    return { house, total, parts: allocateStake(total, accounts, perAccount) };
   }
 
   // Print de bilhete + legenda com o nome da casa. A IA só extrai os dados —

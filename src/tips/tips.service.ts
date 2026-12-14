@@ -5,8 +5,8 @@ import { BetService, TipAlreadyPlanilhadaException } from '../bet/bet.service';
 import { HouseService } from '../house/house.service';
 import { HouseAccountService } from '../house/house-account.service';
 import {
+  allocateStake,
   isMultiAccount,
-  splitStake,
   sumStakes,
   totalLimit,
   type ActiveAccount,
@@ -126,7 +126,8 @@ export class TipsService {
       );
 
     // Múltiplas contas: a tela manda quanto foi em cada uma; sem isso, quem
-    // tem 2+ ativas tem a stake (com o limite somado) dividida igual.
+    // tem 2+ ativas só usa a conta seguinte no que passar do 🚦 da primeira
+    // (o 🚦 do canal é só da casa principal).
     const accounts = await this.accountService.active(userId, houseId);
     let accountStakes: AccountStake[] | null = null;
     let stake: number | null;
@@ -135,7 +136,11 @@ export class TipsService {
       stake = sumStakes(accountStakes);
     } else {
       stake = overrides.stake ?? (await this.resolveStake(tip, userId, delivery?.text, accounts));
-      if (stake !== null && isMultiAccount(accounts)) accountStakes = splitStake(stake, accounts);
+      if (stake !== null && isMultiAccount(accounts) && houseId === tipHouseId) {
+        const perAccount = fromDelivery(delivery?.text, tip.text, extractLimitFromText);
+        const parts = allocateStake(stake, accounts, perAccount);
+        if (parts.length >= 2) accountStakes = parts;
+      }
     }
     if (stake === null)
       throw new BadRequestException(

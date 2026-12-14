@@ -24,7 +24,7 @@ import { errorArgs } from '../common/utils/log';
 import { personalOverloadLine } from './utils/overload-note.util';
 import { HouseService } from '../house/house.service';
 import { HouseAccountService } from '../house/house-account.service';
-import { isMultiAccount, totalLimit, type ActiveAccount } from '../house/house-accounts.util';
+import { allocateStake, isMultiAccount, totalLimit, type ActiveAccount } from '../house/house-accounts.util';
 import { accountsLine } from './utils/tip-keyboard.util';
 import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
@@ -241,28 +241,31 @@ export class TipFanoutService {
         const house = await this.houseService.findHouseFromText(originalText).catch(() => null);
         accounts = await this.accountService.active(user.id, house?.id).catch(() => []);
       }
-      // Múltiplas contas: o 🚦 vale em cada conta ativa, então a 🎯 sai com o
-      // limite somado e a cópia ganha a linha 👥, que troca o Planilhar por
-      // "Planilhar nas N contas" (o teclado sai do texto).
-      const multi = isMultiAccount(accounts);
-      if (multi) {
-        baseText = `${baseText}\n${accountsLine(accounts.length, limit)}`;
-        limit = totalLimit(limit, accounts.length);
-        outgoingText = baseText;
-      }
+      // Múltiplas contas: o 🚦 vale em cada conta ativa, mas a conta seguinte
+      // só entra quando a 🎯 passa do limite de uma. Aí a cópia ganha a linha
+      // 👥 (quanto vai em cada), que troca o Planilhar por "Planilhar nas N
+      // contas" (o teclado sai do texto). Cabendo numa conta, nada muda.
+      const perAccount = limit;
+      const multi = isMultiAccount(accounts) && perAccount !== null;
       if (percent !== null && userStake === null) {
         // Sem banca não existe recomendação: o Planilhar pede o /stake em vez
         // de gravar uma stake calculada sobre um valor inventado.
         outgoingText = `${baseText}\n\n${NO_BANKROLL_LINE}`;
       } else if (percent !== null && userStake !== null) {
         let recommendedStake = (percent / 100) * userStake;
-        if (limit !== null)
-          recommendedStake = Math.min(recommendedStake, limit);
+        const cap = multi ? totalLimit(perAccount, accounts.length) : limit;
+        if (cap !== null)
+          recommendedStake = Math.min(recommendedStake, cap);
         // Já pegou entrada anterior deste lado: só o que falta pra regra
         // (0 = não entrar: regra atingida, abaixo do mínimo ou o outro lado
         // da Super Odd).
         if (overload && overload.reason !== 'livre' && overload.remainingStake !== null)
           recommendedStake = overload.remainingStake;
+        if (multi) {
+          const parts = allocateStake(Number(recommendedStake.toFixed(2)), accounts, perAccount);
+          if (parts.length >= 2) baseText = `${baseText}\n${accountsLine(parts)}`;
+          outgoingText = baseText;
+        }
 
         const recommendationValue = recommendedStake
           .toFixed(2)
@@ -294,7 +297,7 @@ export class TipFanoutService {
           outgoingText = `${baseText}\n\n${recommendationLine}`;
         }
         this.logger.log(
-          `🎯 Recomendação calculada (userId=${user.id}, telegramUserId=${user.telegramUserId}): banca=${userStake} percent=${percent} limit=${limit} -> R$${recommendationValue}`,
+          `🎯 Recomendação calculada (userId=${user.id}, telegramUserId=${user.telegramUserId}): banca=${userStake} percent=${percent} limit=${limit} contas=${accounts.length} -> R$${recommendationValue}`,
         );
       }
 
