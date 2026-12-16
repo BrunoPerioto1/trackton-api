@@ -1,4 +1,4 @@
-import { withSlipParams } from './slip-link.util';
+import { readSlipLink, withSlipParams } from './slip-link.util';
 
 const PLAY = 'https://99play.me/sports?peixe=a.W3sidCI6MjE4MjgwODB9XQ#/sport/66/category/1133/championship/31608/event/18421445';
 const BR = 'https://br365.io/sports?peixe=a.W3sidCI6MjE4MTM2MDZ9XQ#/sport/66/category/1133/championship/31608/event/18421445';
@@ -44,5 +44,24 @@ describe('valor e odd no link da casa', () => {
     const bold = { type: 'bold', offset: 0, length: 3 };
     expect(withSlipParams(tip(), [bold])).toEqual([bold]);
     expect(withSlipParams(tip(), undefined)).toBeUndefined();
+  });
+});
+
+describe('link que a extensão abre sozinha', () => {
+  it('lê o que o withSlipParams marcou', () => {
+    const t = tip();
+    const [outro, marcado] = withSlipParams(t, [link('https://kalshi.com/x'), link(PLAY)])!;
+    expect(readSlipLink(t, [outro, marcado])).toEqual({ url: marcado.url, stake: 20.8, odd: 2, split: false });
+  });
+
+  it('avisa quando a stake é dividida entre contas', () => {
+    const t = tip('99play', '1.270,00', '\n👥 2 contas · R$ 1.000,00 + R$ 270,00');
+    expect(readSlipLink(t, withSlipParams(t, [link(PLAY)]))).toMatchObject({ stake: 1000, split: true });
+  });
+
+  it('sem valor, de outro site ou sem https não abre', () => {
+    expect(readSlipLink(tip(), [link(PLAY)])).toBeNull();
+    expect(readSlipLink(tip(), [link('https://99play.me.evil.com/?tk=10-2'), link('http://99play.me/?tk=10-2'), link('x')])).toBeNull();
+    expect(readSlipLink(tip(), null)).toBeNull();
   });
 });

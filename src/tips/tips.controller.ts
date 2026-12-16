@@ -25,7 +25,7 @@ import { User } from '../common/decorators/user.decorator';
 import { ProGuard } from '../common/guards/pro.guard';
 import { TipsService } from './tips.service';
 import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
-import { PlanilharTipDto, TipFilterDto, TipsListResponseDto } from './dto/tip.dto';
+import { PlanilharTipDto, TipFilterDto, TipSlipDto, TipsListResponseDto } from './dto/tip.dto';
 
 @ApiTags('Tips')
 @Controller('tips')
@@ -50,6 +50,16 @@ export class TipsController {
   @ApiOperation({ summary: 'Quantas tips o usuário tem em cada status (badge do menu)' })
   async counts(@User('userId') userId: number) {
     return this.tipsService.countsForUser(userId);
+  }
+
+  @Get('slips')
+  @UseGuards(ProGuard)
+  @ApiOperation({
+    summary: 'Tips pendentes dos últimos 10 minutos com o link que monta o bilhete na casa (extensão)',
+  })
+  @ApiResponse({ status: HttpStatus.OK, type: [TipSlipDto] })
+  async slips(@User('userId') userId: number) {
+    return this.tipsService.slipsForUser(userId);
   }
 
   // Ver e marcar "caiu" seguem livres (o grupo continua aberto a quem está

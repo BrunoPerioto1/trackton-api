@@ -57,3 +57,40 @@ export function withSlipParams<E extends { type: string; url?: string }>(
     return { ...e, url: url.toString() };
   });
 }
+
+export interface SlipLink {
+  url: string;
+  /** Valor e odd que o próprio link leva (`tk=<valor>-<odd>`). */
+  stake: number;
+  odd: number;
+  /** "👥 N contas": o valor é só o da primeira, as outras ficam por fazer. */
+  split: boolean;
+}
+
+/**
+ * O link que a extensão abre sozinha, lido da cópia entregue. Só o que o
+ * withSlipParams marcou: casa da tip, com valor e odd.
+ */
+export function readSlipLink(
+  text: string,
+  entities: { type: string; url?: string }[] | null | undefined,
+): SlipLink | null {
+  for (const e of entities ?? []) {
+    if (e.type !== 'text_link' || !e.url) continue;
+    let url: URL;
+    try {
+      url = new URL(e.url);
+    } catch {
+      continue;
+    }
+    const values = url.searchParams.get(SLIP_PARAM)?.match(/^(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)$/);
+    if (url.protocol !== 'https:' || !values || !SLIP_HOUSES.some((h) => h.host.test(url.hostname))) continue;
+    return {
+      url: e.url,
+      stake: Number(values[1]),
+      odd: Number(values[2]),
+      split: /^\s*👥 \d+ contas ·/mu.test(text),
+    };
+  }
+  return null;
+}

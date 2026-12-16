@@ -16,6 +16,7 @@ import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { extractAltHouses } from '../telegram/utils/alt-house.util';
 import { compactTipText } from '../telegram/utils/tip-text.util';
+import { readSlipLink } from '../telegram/utils/slip-link.util';
 import {
   entryInstant,
   matchUserEntries,
@@ -49,6 +50,7 @@ import type {
   PlanilharTipDto,
   TipItemDto,
   TipOverloadDto,
+  TipSlipDto,
   TipStatus,
   TipsListResponseDto,
 } from './dto/tip.dto';
@@ -74,6 +76,9 @@ interface SaveDeliveryData {
   text: string;
   entities: TipEntity[] | null;
 }
+
+// Tip mais velha que isso a extensão não abre: a odd já andou.
+const SLIP_WINDOW_MS = 10 * 60 * 1000;
 
 @Injectable()
 export class TipsService {
@@ -463,6 +468,30 @@ export class TipsService {
       this.logger.warn(`[TIP_EVENT] result=error ${(error as Error).message}`);
       return [];
     }
+  }
+
+  /**
+   * Tips recentes pra extensão do computador abrir na casa. Só leitura: quem
+   * aposta é o usuário, no "Sim" da tela, e planilhar é outra chamada.
+   */
+  async slipsForUser(userId: number): Promise<TipSlipDto[]> {
+    const now = Date.now();
+    const rows = await this.tipsRepository.findPendingDeliveries(userId as UserId, new Date(now - SLIP_WINDOW_MS));
+    return rows.flatMap((row) => {
+      const link = readSlipLink(row.text, row.entities);
+      if (!link) return [];
+      return [
+        {
+          id: Number(row.id),
+          // Idade, não horário: o relógio do computador pode estar errado.
+          ageSeconds: Math.max(0, Math.round((now - new Date(row.createdAt).getTime()) / 1000)),
+          house: extractHouseFromText(row.text),
+          game: extractGameFromText(row.text),
+          market: extractMarketFromText(row.text),
+          ...link,
+        },
+      ];
+    });
   }
 
   async recordTip(data: RecordTipData) {

@@ -310,3 +310,32 @@ export class TipsListResponseDto {
   @ApiProperty()
   perPage!: number;
 }
+
+export class TipSlipDto {
+  @ApiProperty()
+  id!: number;
+
+  @ApiProperty({ description: 'Há quantos segundos a tip saiu, pelo relógio do servidor' })
+  ageSeconds!: number;
+
+  @ApiProperty({ nullable: true })
+  house!: string | null;
+
+  @ApiProperty({ nullable: true })
+  game!: string | null;
+
+  @ApiProperty({ nullable: true })
+  market!: string | null;
+
+  @ApiProperty({ description: 'Link da casa com a seleção, o valor e a odd' })
+  url!: string;
+
+  @ApiProperty()
+  stake!: number;
+
+  @ApiProperty()
+  odd!: number;
+
+  @ApiProperty({ description: 'Stake dividida entre contas: o valor é só o da primeira' })
+  split!: boolean;
+}

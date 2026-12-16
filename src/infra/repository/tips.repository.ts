@@ -288,6 +288,26 @@ export class TipsRepository {
       .execute();
   }
 
+  /** Cópias entregues desde `since` que o usuário ainda não planilhou nem descartou. */
+  async findPendingDeliveries(userId: UserId, since: Date) {
+    // Writer: a extensão consulta segundos depois da entrega, e com lag de
+    // replicação a aposta recém-planilhada voltaria como pendente.
+    return this.dbWrite
+      .selectFrom('tipDeliveries as td')
+      .innerJoin('tips as t', 't.id', 'td.tipId')
+      .leftJoin('bets as b', (join) =>
+        join.onRef('b.tipId', '=', 't.id').on('b.userId', '=', userId).on('b.deletedAt', 'is', null),
+      )
+      .leftJoin('tipDismissals as d', (join) => join.onRef('d.tipId', '=', 't.id').on('d.userId', '=', userId))
+      .select(['t.id', 't.createdAt', 'td.text', 'td.entities'])
+      .where('td.userId', '=', userId)
+      .where('t.createdAt', '>=', since)
+      .where('b.id', 'is', null)
+      .where('d.id', 'is', null)
+      .orderBy('t.createdAt', 'asc')
+      .execute();
+  }
+
   async findDelivery(tipId: TipId, userId: UserId) {
     return this.dbRead
       .selectFrom('tipDeliveries')
