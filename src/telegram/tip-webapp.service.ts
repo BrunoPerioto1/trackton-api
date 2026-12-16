@@ -30,6 +30,7 @@ import {
   extractOddFromText,
 } from './utils/tip-extractors.util';
 import { remapEntities } from './utils/tip-text.util';
+import { withSlipParams } from './utils/slip-link.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { errorArgs } from '../common/utils/log';
 
@@ -152,9 +153,12 @@ export class TipWebAppService {
         ? JSON.parse(delivery.entities)
         : delivery.entities;
     const entities = Array.isArray(rawEntities)
-      ? remapEntities(
-          { text: delivery.text, entities: rawEntities as MessageEntity[] },
+      ? withSlipParams(
           text,
+          remapEntities(
+            { text: delivery.text, entities: rawEntities as MessageEntity[] },
+            text,
+          ),
         )
       : undefined;
     const reply_markup = tipsCopyKeyboard(tipId, text);

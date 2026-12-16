@@ -26,6 +26,7 @@ import { HouseService } from '../house/house.service';
 import { HouseAccountService } from '../house/house-account.service';
 import { allocateStake, isMultiAccount, totalLimit, type ActiveAccount } from '../house/house-accounts.util';
 import { accountsLine } from './utils/tip-keyboard.util';
+import { withSlipParams } from './utils/slip-link.util';
 import { refusedHouseDecision, refusedHouseLine } from './utils/refused-house.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { TipDeliverySyncService } from './tip-delivery-sync.service';
@@ -311,6 +312,9 @@ export class TipFanoutService {
 
 ${line}`;
       }
+
+      // Valor e odd no link da casa, pra extensão preencher o bilhete.
+      outgoingEntities = withSlipParams(outgoingText, outgoingEntities);
 
       // Casa recusada com aviso: a cópia já chega descartada (some do
       // /pendentes), com o Voltar pra quem apostar mesmo assim. A delivery

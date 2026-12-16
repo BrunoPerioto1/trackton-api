@@ -42,6 +42,7 @@ import type { Message } from 'telegraf/types';
 import { errorArgs } from '../common/utils/log';
 import type { MessageEntity } from 'telegraf/types';
 import { remapEntities } from './utils/tip-text.util';
+import { withSlipParams } from './utils/slip-link.util';
 import {
   applyTipEdit,
   limitChanged,
@@ -864,7 +865,7 @@ export class BetTextService {
       if (!d?.entities) return undefined;
       const raw: unknown = typeof d.entities === 'string' ? JSON.parse(d.entities) : d.entities;
       if (!Array.isArray(raw)) return undefined;
-      return remapEntities({ text: d.text, entities: raw as MessageEntity[] }, newText);
+      return withSlipParams(newText, remapEntities({ text: d.text, entities: raw as MessageEntity[] }, newText));
     } catch (err) {
       this.logger.warn(...errorArgs(`Sem links na edição da tip ${tipId}`, err));
       return undefined;
