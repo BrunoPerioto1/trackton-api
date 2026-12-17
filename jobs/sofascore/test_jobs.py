@@ -111,6 +111,22 @@ class AgendaTests(unittest.TestCase):
         self.assertEqual([l[1] for l in linhas], ['20'])
         self.assertEqual(collect.erros, [])
 
+    def test_tenis_e_esports_buscam_tambem_o_proprio_dia(self):
+        mapa = {f'/sport/{esporte}/{dia}/-10800/categories': {'categories': [{'category': {'id': 548, 'name': 'X'}}]}
+                for esporte in ('basketball', 'esports') for dia in ('2026-12-07', '2026-12-08')}
+        mapa['/category/548/scheduled-events/2026-12-07'] = {'events': [evento(30)]}
+        mapa['/category/548/scheduled-events/2026-12-08'] = {'events': [evento(31)]}
+
+        def ids(esporte):
+            collect.erros.clear()
+            with mock.patch.object(collect, 'fetch', respostas(mapa)), \
+                    mock.patch.object(collect, 'pausa', sem_pausa), \
+                    mock.patch.object(collect, 'AGENDA_ESPORTES', ()), \
+                    mock.patch.object(collect, 'AGENDA_CATEGORIAS', {esporte: frozenset({548})}):
+                return sorted(l[1] for l in asyncio.run(collect.coleta_agenda(None, ['2026-12-08'])))
+        self.assertEqual(ids('esports'), ['30', '31'])
+        self.assertEqual(ids('basketball'), ['31'])
+
     def test_busca_o_dia_seguinte_em_brt(self):
         from datetime import datetime, timezone
         # 01:00 UTC de 09/12 ainda e' 08/12 em BRT: o dia seguinte e' 09/12

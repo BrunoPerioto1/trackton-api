@@ -440,15 +440,21 @@ export class TipsService {
     const candidatos = semHorario.length ? await this.findEventCandidates(semHorario) : [];
     const cache = createMatchCache();
     const textos = new Map(pageRows.map((row) => [Number(row.id), row.text]));
-    const data = pagina.map((item) => ({
-      ...item,
-      eventStartAt:
-        item.eventStartAt ??
-        resolveEventStartAt(item.game, item.market, item.sport, candidatos, cache, {
-          hora: new Date(item.createdAt),
-          jogo: dataDoJogoNaTip(textos.get(item.id)),
-        }),
-    }));
+    const data = pagina.map((item) => {
+      const jogo = dataDoJogoNaTip(textos.get(item.id));
+      return {
+        ...item,
+        eventStartAt:
+          item.eventStartAt ??
+          resolveEventStartAt(item.game, item.market, item.sport, candidatos, cache, {
+            hora: new Date(item.createdAt),
+            jogo,
+          }) ??
+          // Jogo que o provider não tem, ou que só apareceu depois da coleta
+          // (chave de e-sports sai em cima da hora): vale o 📆 da própria tip.
+          jogo,
+      };
+    });
 
     return {
       data,
@@ -651,7 +657,7 @@ function computeStake(
 
 // Mesmo casamento que a aposta faz na hora de planilhar, só que aqui é só pra
 // exibir: a tip ainda não virou aposta, e o horário é o que decide se dá tempo
-// de entrar. Sem match confiável devolve null — data errada é pior que nenhuma.
+// de entrar. Sem match confiável devolve null, e quem chama usa o 📆 da tip.
 function resolveEventStartAt(
   game: string | null,
   market: string | null,

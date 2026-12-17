@@ -22,7 +22,7 @@ import random
 import re
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -50,7 +50,8 @@ PROVIDER = "sofascore"
 # e' o que fecha as multiplas, que precisam de TODAS as pernas no cache.
 # Medido em 2026-12-17: ~175 requests (~5 min) e ~0,8 MB comprimido por dia.
 # So' o dia seguinte em BRT: o "hoje" veio na execucao de ontem, e buscar os
-# dois dobraria o tempo. Jogo marcado no proprio dia fica de fora.
+# dois dobraria o tempo. Jogo marcado no proprio dia fica de fora, menos nos
+# esportes de AGENDA_COM_HOJE.
 AGENDA_ESPORTES = ("football", "volleyball", "ice-hockey", "handball")
 # Esportes em que so' algumas categorias ("paises") do SofaScore aparecem nas
 # tips: o resto e' liga amadora ou torneio menor que so' gastaria o proxy (1 GB
@@ -78,6 +79,11 @@ AGENDA_CATEGORIAS: dict[str, frozenset[int]] = {
     # UFC: cada evento e' uma "season", e a primeira da lista e' a mais distante.
     "mma": frozenset({1708}),
 }
+# Aqui a chave sai em cima da hora: o adversario so' existe depois da partida
+# anterior, e a coleta da vespera nao ve o jogo (Yellow Submarine x MODUS, tip
+# as 04h13 pra 08h de 17/12/2026). Buscar o dia corrente de novo custa 8
+# requests e ~50 KB, e e' o que deixa a aposta desses jogos ser conferida.
+AGENDA_COM_HOJE = ("tennis", "esports")
 AGENDA_DIAS_A_FRENTE = (1,)
 BRT = timezone(timedelta(hours=-3))
 
@@ -281,7 +287,8 @@ async def coleta_agenda(client: Client, dias: list[str]) -> list[tuple]:
     linhas: dict[str, tuple] = {}
     for esporte in (*AGENDA_ESPORTES, *AGENDA_CATEGORIAS):
         so = AGENDA_CATEGORIAS.get(esporte)
-        for dia in dias:
+        hoje = (date.fromisoformat(dias[0]) - timedelta(days=1)).isoformat()
+        for dia in ([hoje, *dias] if esporte in AGENDA_COM_HOJE else dias):
             try:
                 data = await fetch(client, f"/sport/{esporte}/{dia}/-10800/categories")
             except Falha as exc:

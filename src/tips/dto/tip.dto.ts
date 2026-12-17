@@ -258,7 +258,7 @@ export class TipItemDto {
   @ApiProperty({
     nullable: true,
     description:
-      'Início do jogo, do cache de eventos do provider. Null quando o confronto não foi reconhecido com confiança.',
+      'Início do jogo, do cache de eventos do provider ou, sem confronto reconhecido, da data escrita na tip (📆). Null quando não há nenhum dos dois.',
   })
   eventStartAt!: Date | null;
 
