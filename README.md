@@ -229,6 +229,7 @@ npm run start:dev     # http://localhost:4000
 | `OPENAI_API_KEY` | visão e transcrição |
 | `GROQ_API_KEY` | parsing de texto e resolução de casa |
 | `TELEGRAM_BOT_TOKEN` | token do [@BotFather](https://t.me/BotFather) |
+| `TELEGRAM_ASK_BOT_TOKEN` | opcional: bot à parte que pergunta "Deseja apostar?" no celular ([`src/bet-ask`](src/bet-ask)) |
 | `TIPS_GROUP_CHAT_ID` | grupo de onde as tips são lidas |
 | `APP_URL` | URL pública, usada pra registrar o webhook |
 | `API_URL` | URL que o bot usa pra chamar de volta a API |

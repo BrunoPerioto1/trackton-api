@@ -1,15 +1,9 @@
 import { Controller, Headers, Logger, Post, Req, Res } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
-import { timingSafeEqual } from 'crypto';
 import { Request, Response } from 'express';
 import { TelegramService } from './telegram.service';
 import { errorArgs } from '../common/utils/log';
-
-const sameSecret = (received: string | undefined, expected: string | undefined) =>
-  !!received &&
-  !!expected &&
-  received.length === expected.length &&
-  timingSafeEqual(Buffer.from(received), Buffer.from(expected));
+import { sameSecret } from '../common/utils/same-secret';
 
 @ApiExcludeController()
 @Controller('telegram')

@@ -17,6 +17,13 @@ O webhook já registrado continua válido; não precisa executar a cada deploy c
 a mesma URL. **Não execute em build de preview**, que poderia redirecionar o bot
 de produção. O comando não descarta updates pendentes e não imprime token.
 
+### Bot da pergunta ("Deseja apostar?")
+
+Bot à parte, opcional, usado só pela extensão (`src/bet-ask`). Para ligar: criar
+no BotFather, definir `TELEGRAM_ASK_BOT_TOKEN` na Vercel e no `.env` local e rodar
+`npm run telegram:webhook -- --ask`, que só mexe nesse bot. Usa o mesmo
+`TELEGRAM_WEBHOOK_SECRET`. Sem o token, a extensão pergunta só no computador.
+
 Ao receber foto com legenda, o bot envia "⏳ Analisando a foto…" enquanto
 identifica a casa e baixa a imagem em paralelo. O resultado substitui essa
 mensagem. Se o aviso falhar, a leitura continua e o resultado é enviado

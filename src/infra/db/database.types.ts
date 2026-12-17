@@ -20,6 +20,7 @@ import type RateLimitHitsTable from '../../db_types/RateLimitHits';
 import type ScannerTournamentsTable from '../../db_types/ScannerTournaments';
 import type SubscriptionPaymentsTable from '../../db_types/SubscriptionPayments';
 import type HouseAccountsTable from '../../db_types/HouseAccounts';
+import type BetAsksTable from '../../db_types/BetAsks';
 
 export interface Database {
   bets: BetsTable;
@@ -44,4 +45,5 @@ export interface Database {
   scannerTournaments: ScannerTournamentsTable
   subscriptionPayments: SubscriptionPaymentsTable
   houseAccounts: HouseAccountsTable
+  betAsks: BetAsksTable
 }

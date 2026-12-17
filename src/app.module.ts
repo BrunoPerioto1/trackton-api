@@ -13,6 +13,7 @@ import { TipsModule } from './module/tips.module';
 import { SettlementModule } from './module/settlement.module';
 import { AdminModule } from './module/admin.module';
 import { BillingModule } from './module/billing.module';
+import { BetAskModule } from './module/bet-ask.module';
 import { HealthController } from './health/health.controller';
 
 @Module({
@@ -32,6 +33,7 @@ import { HealthController } from './health/health.controller';
     SettlementModule,
     AdminModule,
     BillingModule,
+    BetAskModule,
   ],
   controllers: [HealthController],
   providers: [],
