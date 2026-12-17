@@ -16,7 +16,7 @@ import { TipDeliverySyncService } from '../telegram/tip-delivery-sync.service';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
 import { extractAltHouses } from '../telegram/utils/alt-house.util';
 import { compactTipText } from '../telegram/utils/tip-text.util';
-import { readSlipLink } from '../telegram/utils/slip-link.util';
+import { readSlipLink, slipUrl } from '../telegram/utils/slip-link.util';
 import {
   entryInstant,
   matchUserEntries,
@@ -334,7 +334,8 @@ export class TipsService {
       const left = overloadStake(overload);
       // Múltiplas contas: o limite vale em cada conta ativa, e a 🎯 da
       // entrega pode ser de antes da conta nova; refaz com o limite somado.
-      const accountCount = houseId !== null ? (accountsByHouse.get(houseId)?.length ?? 0) : 0;
+      const accounts = (houseId !== null && accountsByHouse.get(houseId)) || [];
+      const accountCount = accounts.length;
       const multiStake =
         left === undefined && accountCount >= 2
           ? computeStake(row.percent, totalLimit(limit, accountCount), banca)
@@ -345,6 +346,10 @@ export class TipsService {
           : (multiStake ??
             extractRecommendedStakeFromText(row.deliveryText ?? '') ??
             computeStake(row.percent, limit, banca));
+
+      // Cada conta é um bilhete: o link leva a parte da primeira, como no bot.
+      const slipStake = stake !== null ? (allocateStake(stake, accounts, limit)[0]?.stake ?? stake) : null;
+      const link = extractLinkFromText(row.text);
 
       // Outras casas da mesma tip ("2,45 @1,92 https://stake…"): a cópia
       // entregue já traz a linha pronta; sem ela, monta a partir do canal.
@@ -392,7 +397,7 @@ export class TipsService {
           (multiStake !== null && odd !== null ? Number((multiStake * odd - multiStake).toFixed(2)) : null) ??
           (left === undefined ? extractPotentialProfitFromText(row.deliveryText ?? '') : null) ??
           (stake !== null && odd !== null ? Number((stake * odd - stake).toFixed(2)) : null),
-        link: extractLinkFromText(row.text),
+        link: link && slipUrl(link, houseName, slipStake, odd),
         calcLink: extractCalcLinkFromEntities(row.text, row.entities),
         // Tip já planilhada carrega o horário que a aposta gravou na criação.
         // Só quem não tem aposta precisa do casamento, e ele roda lá embaixo,

@@ -1,4 +1,4 @@
-import { readSlipLink, withSlipParams } from './slip-link.util';
+import { readSlipLink, slipUrl, withSlipParams } from './slip-link.util';
 
 const PLAY = 'https://99play.me/sports?peixe=a.W3sidCI6MjE4MjgwODB9XQ#/sport/66/category/1133/championship/31608/event/18421445';
 const BR = 'https://br365.io/sports?peixe=a.W3sidCI6MjE4MTM2MDZ9XQ#/sport/66/category/1133/championship/31608/event/18421445';
@@ -44,6 +44,22 @@ describe('valor e odd no link da casa', () => {
     const bold = { type: 'bold', offset: 0, length: 3 };
     expect(withSlipParams(tip(), [bold])).toEqual([bold]);
     expect(withSlipParams(tip(), undefined)).toBeUndefined();
+  });
+});
+
+describe('link da tela de Tips', () => {
+  it('leva valor e odd igual ao da cópia do privado', () => {
+    expect(slipUrl(PLAY, '99play', 20.8, 2)).toBe(withSlipParams(tip(), [link(PLAY)])![0].url);
+  });
+
+  it('sem valor, sem odd, de outra casa ou site desconhecido volta intacto', () => {
+    expect(slipUrl(PLAY, '99play', null, 2)).toBe(PLAY);
+    expect(slipUrl(PLAY, '99play', 0, 2)).toBe(PLAY);
+    expect(slipUrl(PLAY, '99play', 20.8, null)).toBe(PLAY);
+    expect(slipUrl(PLAY, 'Br365', 20.8, 2)).toBe(PLAY);
+    expect(slipUrl(PLAY, null, 20.8, 2)).toBe(PLAY);
+    expect(slipUrl('https://kalshi.com/x', '99play', 20.8, 2)).toBe('https://kalshi.com/x');
+    expect(slipUrl('https://', '99play', 20.8, 2)).toBe('https://');
   });
 });
 

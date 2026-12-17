@@ -26,10 +26,29 @@ function stakeForSlip(text: string): number | null {
 }
 
 /**
- * Põe o valor recomendado e a odd da tip no "🔗 Abrir na <casa>"
- * (`tk=<valor>-<odd>`), pra extensão preencher e conferir o bilhete. Lê tudo
- * do texto final da cópia: depois de um ✏️ Editar é só chamar de novo. O link
- * de outra casa (ALT) fica sem: a odd e a % dele são outras.
+ * O link da casa com `tk=<valor>-<odd>`, pra extensão preencher e conferir o
+ * bilhete. Link de outra casa que não a da tip (ALT) fica sem: a odd e a %
+ * dele são outras. Site que a extensão não conhece volta intacto.
+ */
+export function slipUrl(raw: string, house: string | null, stake: number | null, odd: number | null): string {
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return raw;
+  }
+  const slip = SLIP_HOUSES.find((h) => h.host.test(url.hostname));
+  if (!slip) return raw;
+  if (slip.house.test(house ?? '') && stake !== null && stake > 0 && odd !== null)
+    url.searchParams.set(SLIP_PARAM, `${stake.toFixed(2)}-${odd}`);
+  else if (url.searchParams.has(SLIP_PARAM)) url.searchParams.delete(SLIP_PARAM);
+  else return raw;
+  return url.toString();
+}
+
+/**
+ * Põe o valor recomendado e a odd da tip no "🔗 Abrir na <casa>". Lê tudo do
+ * texto final da cópia: depois de um ✏️ Editar é só chamar de novo.
  */
 export function withSlipParams<E extends { type: string; url?: string }>(
   text: string,
@@ -41,20 +60,8 @@ export function withSlipParams<E extends { type: string; url?: string }>(
   const odd = extractOddFromText(text);
   return entities.map((e) => {
     if (e.type !== 'text_link' || !e.url) return e;
-    let url: URL;
-    try {
-      url = new URL(e.url);
-    } catch {
-      return e;
-    }
-    const slip = SLIP_HOUSES.find((h) => h.host.test(url.hostname));
-    if (!slip) return e;
-    const had = url.searchParams.has(SLIP_PARAM);
-    const mine = slip.house.test(house ?? '');
-    if (mine && stake !== null && odd !== null) url.searchParams.set(SLIP_PARAM, `${stake.toFixed(2)}-${odd}`);
-    else if (had) url.searchParams.delete(SLIP_PARAM);
-    else return e;
-    return { ...e, url: url.toString() };
+    const url = slipUrl(e.url, house, stake, odd);
+    return url === e.url ? e : { ...e, url };
   });
 }
 
