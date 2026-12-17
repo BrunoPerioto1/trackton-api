@@ -26,7 +26,7 @@ import {
   type OverloadNote,
 } from '../telegram/utils/overload-note.util';
 import { normalizeBetData } from '../bet/bet-normalization';
-import { createMatchCache, matchEvent, paresDeBusca } from '../bet/event-matching';
+import { createMatchCache, dataDoJogoNaTip, matchEvent, paresDeBusca, type Referencia } from '../bet/event-matching';
 import {
   DIAS_ANTES_RETIDOS,
   SportEventRepository,
@@ -439,11 +439,15 @@ export class TipsService {
     const semHorario = pagina.filter((item) => !item.eventStartAt);
     const candidatos = semHorario.length ? await this.findEventCandidates(semHorario) : [];
     const cache = createMatchCache();
+    const textos = new Map(pageRows.map((row) => [Number(row.id), row.text]));
     const data = pagina.map((item) => ({
       ...item,
       eventStartAt:
         item.eventStartAt ??
-        resolveEventStartAt(item.game, item.market, item.sport, candidatos, cache),
+        resolveEventStartAt(item.game, item.market, item.sport, candidatos, cache, {
+          hora: new Date(item.createdAt),
+          jogo: dataDoJogoNaTip(textos.get(item.id)),
+        }),
     }));
 
     return {
@@ -654,11 +658,12 @@ function resolveEventStartAt(
   sport: string | null,
   candidatos: CandidateEvent[],
   cache: MatchCache,
+  referencia: Referencia,
 ): Date | null {
   if (!game || !candidatos.length) return null;
   try {
     return (
-      matchEvent(game, market ?? '', candidatos, sport ?? undefined, cache)
+      matchEvent(game, market ?? '', candidatos, sport ?? undefined, cache, referencia)
         ?.startAt ?? null
     );
   } catch {

@@ -48,11 +48,36 @@ PROVIDER = "sofascore"
 # Agenda do dia por pais (COLETA=agenda), pros esportes em que as tips vem de
 # dezenas de ligas pequenas: cadastrar liga por liga nao alcanca. No futebol,
 # e' o que fecha as multiplas, que precisam de TODAS as pernas no cache.
-# Basquete fica no modo por liga (ja casa 84%); tenis custa 10x por pais.
-# Medido em 2026-12-08: ~175 requests (~5 min) e ~0,3 MB comprimido por dia.
+# Medido em 2026-12-17: ~175 requests (~5 min) e ~0,8 MB comprimido por dia.
 # So' o dia seguinte em BRT: o "hoje" veio na execucao de ontem, e buscar os
 # dois dobraria o tempo. Jogo marcado no proprio dia fica de fora.
 AGENDA_ESPORTES = ("football", "volleyball", "ice-hockey", "handball")
+# Esportes em que so' algumas categorias ("paises") do SofaScore aparecem nas
+# tips: o resto e' liga amadora ou torneio menor que so' gastaria o proxy (1 GB
+# que nao renova). Escolhidas pelas tips de 17/11 a 17/12/2026. Custo medido:
+# ~20 requests e ~0,26 MB por dia, 95 KB deles da NCAA.
+AGENDA_CATEGORIAS: dict[str, frozenset[int]] = {
+    "basketball": frozenset({
+        2346,  # EUA universitario (NCAA)
+        15,    # EUA
+        103,   # internacional: Eurocup, Champions League, ABA
+        548,   # China
+        483,   # Japao
+        264,   # Argentina
+        113,   # Australia
+        109,   # Espanha
+        110,   # Franca
+        107,   # Italia
+        111,   # Alemanha
+        108,   # Grecia
+        287,   # Portugal
+    }),
+    "tennis": frozenset({3, 6, 72}),  # ATP, WTA (com WTA 125) e Challenger; sem ITF/UTR
+    "esports": frozenset({1570, 1571, 1572}),  # Dota 2, LoL, Counter-Strike
+    # Todas as lutas, inclusive parte do boxe. A coleta por liga nunca traz o
+    # UFC: cada evento e' uma "season", e a primeira da lista e' a mais distante.
+    "mma": frozenset({1708}),
+}
 AGENDA_DIAS_A_FRENTE = (1,)
 BRT = timezone(timedelta(hours=-3))
 
@@ -158,6 +183,11 @@ FEMININO = re.compile(
 )
 
 
+# Esporte individual ou sem divisao por nome: o canal escreve "Lisa Pigato", sem
+# "(F)", e a marca faria o casamento recusar o jogo.
+SEM_MARCA_FEMININO = {"Tennis", "Mixed Martial Arts", "E-sports"}
+
+
 def marca_feminino(time_: dict) -> dict:
     """Time feminino com nome igual ao masculino ("FC Barcelona") ganha " (F)":
     e' o que o casamento usa pra nao trocar o jogo delas pelo deles."""
@@ -172,12 +202,14 @@ def linha(ev: dict, liga_nome: str) -> tuple:
     proprio SofaScore mantem ("Man City", "MCI") — o matcher pontua contra os
     tres, e e' o que dispensa tabela de alias pra maioria dos nomes."""
     torneio = ev.get("tournament") or {}
-    home = marca_feminino(ev.get("homeTeam") or {})
-    away = marca_feminino(ev.get("awayTeam") or {})
+    esporte = ((torneio.get("category") or {}).get("sport") or {}).get("name") or "Football"
+    home, away = ev.get("homeTeam") or {}, ev.get("awayTeam") or {}
+    if esporte not in SEM_MARCA_FEMININO:
+        home, away = marca_feminino(home), marca_feminino(away)
     return (
         PROVIDER,
         str(ev["id"]),
-        ((torneio.get("category") or {}).get("sport") or {}).get("name") or "Football",
+        esporte,
         torneio.get("name") or liga_nome,
         home.get("name"),
         home.get("shortName"),
@@ -242,11 +274,13 @@ async def coleta(
 
 
 async def coleta_agenda(client: Client, dias: list[str]) -> list[tuple]:
-    """Todos os jogos de AGENDA_ESPORTES nos dias dados. /sport/X/scheduled-events
+    """Todos os jogos de AGENDA_ESPORTES nos dias dados, e os das categorias de
+    AGENDA_CATEGORIAS nos demais esportes. /sport/X/scheduled-events
     da 404 desde 2026-12; o caminho que funciona e' lista de paises do dia e,
     por pais, os jogos. Pais que falha nao derruba os outros."""
     linhas: dict[str, tuple] = {}
-    for esporte in AGENDA_ESPORTES:
+    for esporte in (*AGENDA_ESPORTES, *AGENDA_CATEGORIAS):
+        so = AGENDA_CATEGORIAS.get(esporte)
         for dia in dias:
             try:
                 data = await fetch(client, f"/sport/{esporte}/{dia}/-10800/categories")
@@ -257,6 +291,8 @@ async def coleta_agenda(client: Client, dias: list[str]) -> list[tuple]:
                 await pausa()
             for item in (data or {}).get("categories", []):
                 cat = item.get("category") or {}
+                if so is not None and cat.get("id") not in so:
+                    continue
                 try:
                     evs = await fetch(client, f"/category/{cat['id']}/scheduled-events/{dia}")
                 except Falha as exc:

@@ -143,8 +143,23 @@ const SPORTS: Record<string, string> = {
   handball: 'handball',
   tenis: 'tennis',
   tennis: 'tennis',
+  // O SofaScore junta as lutas (UFC, PFL, ONE e parte do boxe) em "Mixed
+  // Martial Arts".
   mma: 'mma',
+  ufc: 'mma',
+  'mixed martial arts': 'mma',
+  boxe: 'mma',
+  boxing: 'mma',
+  'counter strike': 'esports',
+  cs2: 'esports',
+  'league of legends': 'esports',
+  lol: 'esports',
 };
+
+// Nome canonico do esporte do provider: "E-sports" e "Mixed Martial Arts" tem
+// que virar o mesmo rotulo que a aposta, senao nenhum jogo passa no filtro.
+const esporteDoProvider = (sport: string) =>
+  SPORTS[normalizeSport(sport)] ?? normalizeSport(sport);
 
 export function normalizeSport(value: string | null | undefined): string {
   return (value ?? '')
@@ -281,6 +296,20 @@ const ALIASES: Record<string, string> = {
   paraguai: 'paraguay',
   equador: 'ecuador',
   'nova zelandia': 'new zealand',
+  // Tips de 12 a 17/12/2026 que nao casaram, cada par conferido pelo adversario
+  // e pela data do jogo.
+  cologne: 'koln',
+  'olimpia milano': 'ea7 emporio armani milano',
+  'ginasio olhanense': 'ginasio pates manna',
+  'novy urengoy': 'fakel yamal novyi urengoy',
+  'vk uralochka': 'uralochka ntmk',
+  'ks arka tempo chelm': 'inpost chks chelm',
+};
+
+// Time feminino com nome proprio no provider. So' vale no jogo feminino (ver
+// matchLados); a chave ja' vem com o apelido de cima aplicado.
+const ALIASES_FEMININO: Record<string, string> = {
+  'olympique lyonnais': 'ol lyonnes',
 };
 
 // NFD so separa acento de letra base. Estas sao letras proprias do alfabeto —
@@ -296,12 +325,13 @@ const LETRAS_ESTRANGEIRAS: Record<string, string> = {
   þ: 'th',
   ł: 'l',
   ı: 'i',
+  ə: 'a',
 };
 
 export function normalizeTeamName(value: string): string {
   const semAcento = value
     .toLowerCase()
-    .replace(/[øæœßðđþłı]/g, (c) => LETRAS_ESTRANGEIRAS[c])
+    .replace(/[øæœßðđþłıə]/g, (c) => LETRAS_ESTRANGEIRAS[c])
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '');
   const tokens = semAcento
@@ -623,9 +653,10 @@ function scoreEvent(
 function matchConfronto(
   confronto: string,
   preparo: Preparo,
+  referencia?: Referencia,
 ): EventMatch | null {
   const achados = splitCandidatos(confronto)
-    .map((lados) => matchLados(lados, preparo))
+    .map((lados) => matchLados(lados, preparo, referencia))
     .filter((m): m is EventMatch => m !== null)
     .sort((a, b) => b.confidence - a.confidence);
 
@@ -642,21 +673,90 @@ function matchConfronto(
   return melhor;
 }
 
-function matchLados(lados: Lados, preparo: Preparo): EventMatch | null {
-  const home = normalizeTeamName(lados.home);
-  const away = normalizeTeamName(lados.away);
+/** Quando e' o jogo, pra separar o mesmo confronto jogado em dias diferentes. */
+export interface Referencia {
+  /** Hora da aposta ou da tip. */
+  hora: Date;
+  /** Data do jogo escrita na tip (📆). Quando existe, manda. */
+  jogo?: Date | null;
+}
+
+// Depois disso o jogo ja' acabou pra qualquer esporte: quem aposta agora nao
+// esta' falando dele se o mesmo confronto se repete mais adiante.
+const JOGO_ENCERRADO_MS = 4 * 60 * 60 * 1000;
+
+/**
+ * "📆 16/12/2026 21h10" -> a data do jogo, que o canal escreve em horario de
+ * Brasilia. So' a tip em si: a citada em "RESPONDENDO A" pode ser de outro dia.
+ */
+export function dataDoJogoNaTip(texto: string | null | undefined): Date | null {
+  const m = /📆\s*(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2})h(\d{2})/u.exec(
+    (texto ?? '').split('RESPONDENDO A')[0],
+  );
+  if (!m) return null;
+  const data = new Date(`${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:00-03:00`);
+  return Number.isNaN(data.getTime()) ? null : data;
+}
+
+// Os mesmos dois times jogam de novo em poucos dias: na NBA em outra cidade, com
+// o mando trocado (76ers x Magic em 12/12/2026, Magic x 76ers em 14/12), ou no
+// mesmo ginasio (Celtics x Wizards em 14 e 16/12). O nome nao separa um jogo do
+// outro, so' a data. Deixa um jogo por dupla quando a tip traz a data; sem ela,
+// tira os que ja' acabaram se houver outro por vir e deixa o mando do texto
+// decidir o resto, como na ida e volta de mata-mata.
+function semJogoDeOutroDia(
+  eventos: CandidateEvent[],
+  referencia: Referencia,
+): CandidateEvent[] {
+  const duplas = new Map<string, CandidateEvent[]>();
+  for (const evento of eventos) {
+    const chave = [evento.sport, ...[teamId(evento, 'home'), teamId(evento, 'away')].sort()].join('|');
+    duplas.set(chave, [...(duplas.get(chave) ?? []), evento]);
+  }
+  const maisPerto = (lista: CandidateEvent[], data: Date) =>
+    lista.reduce((a, b) =>
+      Math.abs(b.startAt.getTime() - data.getTime()) <
+      Math.abs(a.startAt.getTime() - data.getTime())
+        ? b
+        : a,
+    );
+  return [...duplas.values()].flatMap((lista) => {
+    if (lista.length === 1) return lista;
+    if (referencia.jogo) return [maisPerto(lista, referencia.jogo)];
+    const porVir = lista.filter(
+      (e) =>
+        e.startAt.getTime() > referencia.hora.getTime() - JOGO_ENCERRADO_MS,
+    );
+    return porVir.length ? porVir : [maisPerto(lista, referencia.hora)];
+  });
+}
+
+function matchLados(
+  lados: Lados,
+  preparo: Preparo,
+  referencia?: Referencia,
+): EventMatch | null {
+  let home = normalizeTeamName(lados.home);
+  let away = normalizeTeamName(lados.away);
   if (!home || !away) return null;
 
   // Jogo feminino so' casa com tip feminina e vice-versa: com a agenda por pais,
   // "Barcelona x Espanyol" existe nos dois, com o mesmo nome.
   // Mesma regra pra base/reserva (U19, Sub-20, II, B, Jong).
   const feminino = isFeminino(lados.home) || isFeminino(lados.away);
+  if (feminino) {
+    home = ALIASES_FEMININO[home] ?? home;
+    away = ALIASES_FEMININO[away] ?? away;
+  }
   const base = isBase(lados.home) || isBase(lados.away);
-  const elegiveis = shortlist(home, away, preparo).filter(
+  const possiveis = shortlist(home, away, preparo).filter(
     (evento) =>
       (isFeminino(evento.homeName) || isFeminino(evento.awayName)) === feminino &&
       (isBase(evento.homeName) || isBase(evento.awayName)) === base,
   );
+  const elegiveis = referencia
+    ? semJogoDeOutroDia(possiveis, referencia)
+    : possiveis;
   // "Token exclusivo" (scoreTeam) medido entre os jogos que sobraram aqui, nao
   // no cache inteiro: com a agenda por pais sempre existe outro "Slavia" ou
   // "Marseille" (Sofia, sub-17, 2a divisao), e "Slavia Prague" x "Slavia
@@ -711,6 +811,8 @@ export interface ConfrontoMatch {
  * E' o que a multipla de varios jogos precisa guardar pra liquidar: cada perna
  * olha o placar do proprio jogo, e perna com jogo casado ainda pode decidir
  * PERDEU mesmo que outro confronto nao tenha casado.
+ *
+ * `referencia` separa o mesmo confronto jogado em dias diferentes.
  */
 export function matchEvents(
   game: string,
@@ -718,6 +820,7 @@ export function matchEvents(
   candidatos: CandidateEvent[],
   sport?: string,
   cache?: MatchCache,
+  referencia?: Referencia,
 ): ConfrontoMatch[] {
   if (!game || !candidatos.length) return [];
   const preparo = preparar(candidatos, sport, cache);
@@ -725,7 +828,7 @@ export function matchEvents(
   return extractConfrontos(game, market ?? '').map((confronto, position) => ({
     confronto,
     position,
-    match: matchConfronto(confronto, preparo),
+    match: matchConfronto(confronto, preparo, referencia),
   }));
 }
 
@@ -743,8 +846,9 @@ export function matchEvent(
   candidatos: CandidateEvent[],
   sport?: string,
   cache?: MatchCache,
+  referencia?: Referencia,
 ): EventMatch | null {
-  const confrontos = matchEvents(game, market, candidatos, sport, cache);
+  const confrontos = matchEvents(game, market, candidatos, sport, cache, referencia);
   if (!confrontos.length || confrontos.some((c) => !c.match)) return null;
 
   const casados = confrontos
@@ -768,7 +872,7 @@ function preparar(
   let preparo = cache?.get(chave);
   if (!preparo) {
     const elegiveis = esporte
-      ? candidatos.filter((c) => normalizeSport(c.sport) === esporte)
+      ? candidatos.filter((c) => esporteDoProvider(c.sport) === esporte)
       : candidatos;
     preparo = buildPreparo(elegiveis);
     cache?.set(chave, preparo);
@@ -815,7 +919,7 @@ export function paresDeBusca(
 // Mesma limpeza de normalizeTeamName, em SQL: translate() troca letra a letra
 // (por isso so' letras de 1 pra 1; "ß" vira "s", o que basta pra prefixo).
 const SQL_LETRAS: Record<string, string> = {
-  a: 'áàâãäåāăą',
+  a: 'áàâãäåāăąə',
   c: 'çćč',
   d: 'ďđð',
   e: 'éèêëēėęě',

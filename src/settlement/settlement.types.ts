@@ -1,5 +1,5 @@
 export type Capability = 'SCORE_FULL_TIME' | 'SCORE_PERIODS' | 'TEAM_STATS' | 'INCIDENTS' | 'PLAYER_STATS' | 'QUALIFICATION' | 'SPORT_SPECIFIC_STATS';
-// FULL_GAME: jogo inteiro com prorrogação (basquete, hóquei, handebol) ou sets (vôlei). REGULATION é o tempo normal.
+// FULL_GAME: jogo inteiro com prorrogação (basquete, hóquei, handebol, futebol americano), sets (vôlei, tênis) ou mapas (e-sports). REGULATION é o tempo normal.
 export type Scope = 'REGULATION' | 'FIRST_HALF' | 'SECOND_HALF' | 'FULL_GAME';
 export type Side = 'HOME' | 'AWAY';
 export type Pick = Side | 'DRAW' | 'NONE';
@@ -20,6 +20,8 @@ export interface Condition {
   metric?: string;
   participant?: string;
   ordinal?: number;
+  // Trecho numerado (1 = primeiro): quarto, set ou mapa, na ordem de Facts.parts.
+  part?: number;
 }
 export type ParseResult = { ok: true; conditions: Condition[] } | { ok: false; reason: Reason; detail: string };
 export interface Stat { scope: Scope; metric: string; home: number; away: number }
@@ -30,7 +32,9 @@ export interface Facts {
   periods?: Partial<Record<'FIRST_HALF' | 'SECOND_HALF', FinalScore>>;
   teamStats?: Stat[];
   incidents?: { complete: boolean; items: Incident[] };
-  playerStats?: { complete: boolean; items: PlayerStat[] };
+  // metrics: só no futebol americano. Métrica conferida em que quem jogou e não
+  // tem linha vale zero (o coletor não grava os zeros).
+  playerStats?: { complete: boolean; items: PlayerStat[]; metrics?: string[] };
   // Quem avançou no mata-mata (agregado, prorrogação e pênaltis incluídos).
   // Ausente em jogo de ida e fase de liga. Ver qualified_side no coletor.
   qualified?: Side;
@@ -40,6 +44,14 @@ export interface Facts {
   overtime?: boolean;
   // Hóquei/handebol: decidido nos pênaltis. No hóquei o score já traz +1 pro vencedor.
   shootout?: boolean;
+  // Placar de cada quarto (futebol americano), games de cada set (tênis) ou 1x0
+  // pra quem ganhou cada mapa (e-sports). rounds: rounds de cada mapa, só no CS.
+  parts?: FinalScore[];
+  rounds?: FinalScore[];
+  // Luta: round em que acabou e se foi à decisão dos juízes.
+  fight?: { round: number; decision: boolean };
+  // Tênis, e-sports e lutas: terminou por abandono ou W.O.
+  interrupted?: boolean;
 }
 export interface SettlementContext extends Facts {
   sport: string | null;

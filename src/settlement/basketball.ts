@@ -148,7 +148,7 @@ function pernasAntesDoCorte(market: string, teams: Teams): Condition[] {
 
 const result = (s: FinalScore) => (s.home === s.away ? 'DRAW' : s.home > s.away ? 'HOME' : 'AWAY');
 const decided = (won: boolean, text: string): Evaluation => ({ outcome: won ? 'WON' : 'LOST', text });
-const chave = (s: string) => normalize(s).replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\b(?:jr|sr|ii|iii|iv)\b/g, '').replace(/\s+/g, ' ').trim();
+const chave = (s: string) => normalize(s).replace(/['’`.]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\b(?:jr|sr|ii|iii|iv)\b/g, '').replace(/\s+/g, ' ').trim();
 
 function placar(scope: Scope, ctx: EvaluationContext): FinalScore | null {
   if (scope === 'FULL_GAME') return ctx.scoreScope === 'FULL_GAME' && validScore(ctx.score) ? ctx.score : null;
@@ -160,7 +160,7 @@ function placar(scope: Scope, ctx: EvaluationContext): FinalScore | null {
 // Jogador pelo nome da tip. Exato primeiro; senão, um único jogador do jogo
 // cujo nome contém todas as palavras da tip ("Sabonis" -> "Domantas Sabonis",
 // "Nikola Jokic" -> "Nikola Jokić"). Dois candidatos = indefinido.
-function jogador(participant: string, ctx: EvaluationContext) {
+export function jogador(participant: string, ctx: EvaluationContext) {
   const itens = ctx.playerStats?.items.filter(p => p.scope === 'FULL_GAME') ?? [];
   const alvo = chave(participant);
   const porId = (pred: (nome: string) => boolean) => [...new Set(itens.filter(p => pred(chave(p.name))).map(p => p.participantId))];

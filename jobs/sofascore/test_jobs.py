@@ -80,7 +80,8 @@ class AgendaTests(unittest.TestCase):
         collect.erros.clear()
         with mock.patch.object(collect, 'fetch', respostas(mapa)), \
                 mock.patch.object(collect, 'pausa', sem_pausa), \
-                mock.patch.object(collect, 'AGENDA_ESPORTES', ('volleyball',)):
+                mock.patch.object(collect, 'AGENDA_ESPORTES', ('volleyball',)), \
+                mock.patch.object(collect, 'AGENDA_CATEGORIAS', {'basketball': frozenset({548})}):
             return asyncio.run(collect.coleta_agenda(None, ['2026-12-08']))
 
     def test_junta_os_jogos_de_cada_pais_e_pula_o_que_falha(self):
@@ -97,6 +98,19 @@ class AgendaTests(unittest.TestCase):
         self.assertEqual(sorted(l[1] for l in linhas), ['10', '11'])
         self.assertEqual(len(collect.erros), 1)
 
+    def test_esporte_com_lista_so_busca_as_categorias_dela(self):
+        # A categoria 999 nao esta' na lista: se fosse pedida, a Falha iria pra erros.
+        linhas = self.rodar({
+            '/sport/basketball/2026-12-08/-10800/categories': {'categories': [
+                {'category': {'id': 548, 'name': 'China'}},
+                {'category': {'id': 999, 'name': 'Greece Amateur'}},
+            ]},
+            '/category/548/scheduled-events/2026-12-08': {'events': [evento(20)]},
+            '/category/999/scheduled-events/2026-12-08': collect.Falha('error', 'nao devia pedir'),
+        })
+        self.assertEqual([l[1] for l in linhas], ['20'])
+        self.assertEqual(collect.erros, [])
+
     def test_busca_o_dia_seguinte_em_brt(self):
         from datetime import datetime, timezone
         # 01:00 UTC de 09/12 ainda e' 08/12 em BRT: o dia seguinte e' 09/12
@@ -111,6 +125,14 @@ class FemininoTests(unittest.TestCase):
         self.assertEqual(m({'name': 'FC Badalona Women', 'gender': 'F'})['name'], 'FC Badalona Women')
         self.assertEqual(m({'name': 'Valencia F', 'gender': 'F'})['name'], 'Valencia F')
         self.assertEqual(m({'name': 'FC Barcelona', 'gender': 'M'})['name'], 'FC Barcelona')
+
+    def test_tenista_nao_ganha_marca(self):
+        def nomes(esporte):
+            ev = {**evento(1), 'tournament': {'category': {'sport': {'name': esporte}}},
+                  'homeTeam': {'name': 'Lisa Pigato', 'gender': 'F'}}
+            return collect.linha(ev, '?')[4]
+        self.assertEqual(nomes('Tennis'), 'Lisa Pigato')
+        self.assertEqual(nomes('Basketball'), 'Lisa Pigato (F)')
 
 
 class MainTests(unittest.TestCase):

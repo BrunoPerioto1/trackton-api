@@ -159,24 +159,104 @@ def _volleyball_score(h: dict, a: dict) -> dict | None:
     return {'home': sets[0], 'away': sets[1], 'facts': {}}
 
 
+def _american_football_score(h: dict, a: dict) -> dict | None:
+    """Futebol americano: mesmo formato do basquete (4 quartos, `normaltime` e
+    `overtime`), com o placar do jogo inteiro. Os quartos vão em `parts`, que é
+    o que os mercados "1º quarto" leem. Conferido em 2026-12-17 em 13 jogos da
+    NFL, um deles com prorrogação (Commanders 22 x 19 Texans)."""
+    placar = _basketball_score(h, a)
+    if placar is None:
+        return None
+    quartos = [(count(h.get(f'period{i}')), count(a.get(f'period{i}'))) for i in range(1, 5)]
+    reg = placar['facts']['regulation']
+    if all(None not in q for q in quartos) \
+            and (sum(q[0] for q in quartos), sum(q[1] for q in quartos)) == (reg['home'], reg['away']):
+        placar['facts']['parts'] = [{'home': c, 'away': f} for c, f in quartos]
+    return placar
+
+
+def _tennis_score(h: dict, a: dict) -> dict | None:
+    """Tênis: sets vencidos (`current`), com os games de cada set em `parts`."""
+    sets = (count(h.get('current')), count(a.get('current')))
+    if None in sets or sets[0] == sets[1] or max(sets) not in (2, 3):
+        return None
+    games = [(count(h.get(f'period{i}')), count(a.get(f'period{i}'))) for i in range(1, sum(sets) + 1)]
+    if any(None in g or g[0] == g[1] for g in games):
+        return None
+    if (sum(g[0] > g[1] for g in games), sum(g[1] > g[0] for g in games)) != sets:
+        return None
+    return {'home': sets[0], 'away': sets[1], 'facts': {'parts': [{'home': c, 'away': f} for c, f in games]}}
+
+
+def _esports_score(h: dict, a: dict) -> dict | None:
+    """E-sports: mapas vencidos. `periodN` é 1 pra quem ganhou o mapa N e vem 0x0
+    nos mapas não jogados. Placar em que os mapas não somam o `current` (rounds
+    no lugar de mapas, por exemplo) é recusado."""
+    mapas = (count(h.get('current')), count(a.get('current')))
+    if None in mapas or not sum(mapas) or sum(mapas) > 7:
+        return None
+    partes = [(count(h.get(f'period{i}')), count(a.get(f'period{i}'))) for i in range(1, sum(mapas) + 1)]
+    if any(p not in {(1, 0), (0, 1)} for p in partes):
+        return None
+    if (sum(p[0] for p in partes), sum(p[1] for p in partes)) != mapas:
+        return None
+    return {'home': mapas[0], 'away': mapas[1], 'facts': {'parts': [{'home': c, 'away': f} for c, f in partes]}}
+
+
+DECISAO_DOS_JUIZES = {'UD', 'SD', 'MD'}
+
+
+def _fight_score(event: dict) -> dict | None:
+    """Luta: 1x0 pro vencedor (`winnerCode` 1 ou 2). Empate e luta sem resultado
+    (NC, código 4) ficam sem placar: a casa decide caso a caso."""
+    lado = {1: (1, 0), 2: (0, 1)}.get(event.get('winnerCode'))
+    if lado is None:
+        return None
+    facts: dict = {}
+    rounds = count(event.get('finalRound'))
+    if rounds:
+        facts['fight'] = {'round': rounds, 'decision': event.get('winType') in DECISAO_DOS_JUIZES}
+    return {'home': lado[0], 'away': lado[1], 'facts': facts}
+
+
+# Esportes em que abandono e W.O. também saem como "finished": 91 é Walkover e
+# 92 é Retired. Só 100 (Ended) tem placar; o resto avisa o motor, porque a regra
+# de abandono muda de casa pra casa.
+INDIVIDUAIS = {'tennis', 'e-sports', 'mixed martial arts'}
+
+
+def _individual_score(nome: str, event: dict, h: dict, a: dict) -> dict | None:
+    if block(event.get('status')).get('code') != 100:
+        return {'home': None, 'away': None, 'facts': {'interrupted': True}}
+    if nome == 'mixed martial arts':
+        return _fight_score(event)
+    placar = _tennis_score(h, a) if nome == 'tennis' else _esports_score(h, a)
+    vencedor = {1: 'home', 2: 'away'}.get(event.get('winnerCode'))
+    if placar and vencedor and placar[vencedor] != max(placar['home'], placar['away']):
+        return None  # placar e vencedor do provider se contradizem
+    return placar
+
+
 def normalize_event(event: dict) -> dict | None:
     status = str(block(event.get('status')).get('type', '')).lower()
     if status not in {'finished', 'canceled', 'postponed'}:
         return None
     sport = block(block(block(event.get('tournament')).get('category')).get('sport')).get('name')
     nome = sport.lower() if isinstance(sport, str) else ''
-    if nome in {'basketball', 'handball', 'volleyball'} | HOQUEI:
+    if nome in {'basketball', 'handball', 'volleyball', 'american football'} | HOQUEI | INDIVIDUAIS:
         h, a = block(event.get('homeScore')), block(event.get('awayScore'))
         placar = None
         if status == 'finished':
             placar = _basketball_score(h, a) if nome == 'basketball' \
+                else _american_football_score(h, a) if nome == 'american football' \
+                else _individual_score(nome, event, h, a) if nome in INDIVIDUAIS \
                 else _volleyball_score(h, a) if nome == 'volleyball' \
                 else _goals_score(h, a, nome in HOQUEI)
         return {
             'home': placar['home'] if placar else None,
             'away': placar['away'] if placar else None,
             'status': status,
-            'score_scope': 'FULL_GAME' if placar else 'UNKNOWN',
+            'score_scope': 'FULL_GAME' if placar and placar['home'] is not None else 'UNKNOWN',
             'sport': sport,
             'home_name': block(event.get('homeTeam')).get('name'),
             'away_name': block(event.get('awayTeam')).get('name'),
@@ -674,6 +754,141 @@ def normalize_basketball_lineups(payload: Any, pontos_esperados: int | None = No
                 for pid, nome in nao_jogaram.items()]}
 
 
+# Futebol americano: chaves do /lineups da NFL conferidas em 2026-12-17. Jardas e
+# maior jogada podem ser negativas (corrida pra trás), por isso não passam por
+# count(). `defensiveCombineTackles` já é solo + assistência.
+AF_PLAYER_KEYS = {
+    'receivingReceptions': 'receptions',
+    'receivingYards': 'receivingYards',
+    'receivingLongest': 'longestReception',
+    'rushingAttempts': 'rushingAttempts',
+    'rushingYards': 'rushingYards',
+    'rushingLongest': 'longestRush',
+    'passingAttempts': 'passingAttempts',
+    'passingCompletions': 'passingCompletions',
+    'passingYards': 'passingYards',
+    'passingTouchdowns': 'passingTouchdowns',
+    'passingLongest': 'longestPass',
+    'kickingFgMade': 'fieldGoals',
+    'defensiveCombineTackles': 'tackles',
+}
+# "Touchdowns" do jogador é o que ele marcou; o passe pra touchdown é à parte.
+AF_TOUCHDOWN_KEYS = (
+    'rushingTouchdowns', 'receivingTouchdowns', 'kickReturnsTouchdowns',
+    'puntReturnsTouchdowns', 'defensiveInterceptionsTouchdowns', 'fumbleTouchdownReturns',
+)
+AF_PASSE = {'receptions', 'receivingYards', 'longestReception', 'passingAttempts',
+            'passingCompletions', 'passingYards', 'passingTouchdowns', 'longestPass'}
+AF_FORA = {'out', 'injuredReserve', 'physicallyUnableToPerform', 'nonFootballInjury'}
+
+
+def normalize_american_football_lineups(payload: Any, placar: tuple[int, int] | None = None) -> dict:
+    """-> {'complete', 'metrics', 'items'}.
+
+    Só o que é diferente de zero vira item; `metrics` lista o que foi conferido,
+    e é ele que autoriza o motor a ler "não apareceu" como zero. Uma família de
+    estatística só entra ali se os números fecham dos dois lados:
+
+    - passe: completos = recepções, jardas passadas = recebidas e touchdowns de
+      passe = de recepção, por time;
+    - touchdowns e field goals: 6 por touchdown + extras + 3 por field goal tem
+      que dar o placar, sobrando só conversões de 2 pontos que caibam;
+    - corrida e tackles: aparecem nos dois times.
+
+    Quem jogou sem registrar nada não vem com estatística, igual a quem não
+    entrou: esse fica de fora e o motor não propõe resultado. Só conta como fora
+    do jogo (played=false) quem está em `missingPlayers` como cortado.
+    """
+    vazio = {'complete': False, 'metrics': [], 'items': []}
+    dados = block(payload)
+    if dados.get('confirmed') is not True:
+        return vazio
+    items: list[dict] = []
+    somas: list[dict[str, int]] = []
+    vistas: list[set[str]] = []
+    escalados: set[str] = set()
+    for lado in ('home', 'away'):
+        jogadores = block(dados.get(lado)).get('players')
+        if not isinstance(jogadores, list):
+            return vazio
+        soma: dict[str, int] = {}
+        visto: set[str] = set()
+        for entrada in jogadores:
+            jogador = block(block(entrada).get('player'))
+            nome, identificador = jogador.get('name'), jogador.get('id')
+            if not isinstance(nome, str) or not nome.strip() or identificador in (None, ''):
+                return vazio
+            escalados.add(str(identificador))
+            brutas = {k: v for k, v in block(block(entrada).get('statistics')).items() if type(v) is int}
+            if not brutas:
+                continue
+            for chave, valor in brutas.items():
+                soma[chave] = soma.get(chave, 0) + valor
+            valores = {metric: brutas[chave] for chave, metric in AF_PLAYER_KEYS.items() if chave in brutas}
+            visto |= set(valores)
+            valores['touchdowns'] = sum(brutas.get(chave, 0) for chave in AF_TOUCHDOWN_KEYS)
+            base = {'scope': 'FULL_GAME', 'name': nome.strip(), 'participantId': str(identificador)}
+            items.append({**base, 'played': True, 'metric': 'played', 'value': 1})
+            items += [{**base, 'played': True, 'metric': m, 'value': v} for m, v in valores.items() if v]
+        somas.append(soma)
+        vistas.append(visto)
+
+    metrics = {m for m in vistas[0] & vistas[1] if m not in AF_PASSE and m != 'fieldGoals'}
+    if AF_PASSE <= vistas[0] & vistas[1] and all(
+            s.get('passingCompletions') == s.get('receivingReceptions')
+            and s.get('passingYards') == s.get('receivingYards')
+            and s.get('passingTouchdowns') == s.get('receivingTouchdowns') for s in somas):
+        metrics |= AF_PASSE
+    if placar is not None and all(_af_pontos_fecham(s, p) for s, p in zip(somas, placar)):
+        metrics |= {'touchdowns', 'fieldGoals'}
+    if not metrics:
+        return vazio
+
+    for lado in ('home', 'away'):
+        for ausente in block(dados.get(lado)).get('missingPlayers') or []:
+            jogador = block(block(ausente).get('player'))
+            nome, identificador = jogador.get('name'), jogador.get('id')
+            if block(ausente).get('injuryStatus') not in AF_FORA or str(identificador) in escalados:
+                continue
+            if isinstance(nome, str) and nome.strip() and identificador not in (None, ''):
+                items.append({'scope': 'FULL_GAME', 'name': nome.strip(), 'participantId': str(identificador),
+                              'played': False, 'metric': 'played', 'value': 0})
+    return {'complete': True, 'metrics': sorted(metrics),
+            'items': [i for i in items if i['metric'] == 'played' or i['metric'] in metrics]}
+
+
+def _af_pontos_fecham(soma: dict[str, int], pontos: int) -> bool:
+    touchdowns = sum(soma.get(chave, 0) for chave in AF_TOUCHDOWN_KEYS)
+    resto = pontos - 6 * touchdowns - soma.get('kickingExtraMade', 0) - 3 * soma.get('kickingFgMade', 0)
+    # O que sobra são conversões de 2 pontos, uma por touchdown sem chute extra.
+    # Safety também vale 2 e cai aqui: sem touchdown pra explicar, recusa.
+    conversoes = touchdowns - soma.get('kickingExtraAttempts', 0)
+    return conversoes >= 0 and resto >= 0 and resto % 2 == 0 and resto // 2 <= conversoes
+
+
+CATEGORIA_CS = 1572
+
+
+def normalize_cs_rounds(payload: Any, mapas: list[dict]) -> list[dict]:
+    """-> rounds de cada mapa ([{'home': 13, 'away': 7}, ...]) ou [] se não
+    baterem com os mapas do placar. Só Counter-Strike: no Dota e no LoL o número
+    de cada jogo é de abates, não de rounds."""
+    jogos = block(payload).get('games')
+    if not isinstance(jogos, list):
+        return []
+    feitos = [j for j in jogos if isinstance(j, dict) and block(j.get('status')).get('type') == 'finished']
+    if len(feitos) != len(mapas):
+        return []
+    feitos.sort(key=lambda j: count(j.get('startTimestamp')) or 0)
+    rounds = []
+    for jogo, mapa in zip(feitos, mapas):
+        casa, fora = count(block(jogo.get('homeScore')).get('display')), count(block(jogo.get('awayScore')).get('display'))
+        if casa is None or fora is None or casa == fora or max(casa, fora) < 13 or (casa > fora) != (mapa['home'] > mapa['away']):
+            return []
+        rounds.append({'home': casa, 'away': fora})
+    return rounds
+
+
 @dataclass(frozen=True)
 class FactsConfig:
     """Quais dos 3 GETs extras fazer. Vem de scanner_tournaments (tela
@@ -701,6 +916,14 @@ class UnverifiedFactsCollector:
 
     async def collect_basketball(self, external_id: str, pontos: int | None = None,
                                  config: FactsConfig = TUDO) -> dict:
+        return {}
+
+    async def collect_american_football(self, external_id: str, placar: tuple[int, int] | None = None,
+                                        config: FactsConfig = TUDO) -> dict:
+        return {}
+
+    async def collect_cs_rounds(self, external_id: str, mapas: list[dict],
+                                config: FactsConfig = TUDO) -> dict:
         return {}
 
 
@@ -794,3 +1017,20 @@ class SofascoreFactsCollector:
         if self._log is not None and jogadores['items']:
             self._log(f'{external_id}: escalação de basquete recusada na reconciliação')
         return {}
+
+    async def collect_american_football(self, external_id: str, placar: tuple[int, int] | None = None,
+                                        config: FactsConfig = TUDO) -> dict:
+        """Futebol americano: só o /lineups (1 GET), como no basquete."""
+        if not config.lineups:
+            return {}
+        jogadores = normalize_american_football_lineups(
+            await self._get(f'/event/{external_id}/lineups'), placar)
+        return {'playerStats': jogadores} if jogadores['complete'] else {}
+
+    async def collect_cs_rounds(self, external_id: str, mapas: list[dict],
+                                config: FactsConfig = TUDO) -> dict:
+        """Counter-Strike: rounds de cada mapa (1 GET), pros mercados "mapa N"."""
+        if not config.statistics:
+            return {}
+        rounds = normalize_cs_rounds(await self._get(f'/event/{external_id}/esports-games'), mapas)
+        return {'rounds': rounds} if rounds else {}

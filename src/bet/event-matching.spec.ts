@@ -1,4 +1,5 @@
 import {
+  dataDoJogoNaTip,
   matchEvent,
   semAdiadosRemarcados,
   paresDeBusca,
@@ -127,6 +128,75 @@ describe('matchEvent', () => {
     expect(
       matchEvent('Galatasaray x Panathinaikos', '', multi, 'Handebol'),
     ).toBeNull();
+  });
+
+  it('e-sports, tênis e lutas casam com o nome de esporte do provider', () => {
+    const multi = [
+      evento('cs', 'BBL', '9INE', '2026-12-16T19:00:00Z', { sport: 'E-sports' }),
+      evento('tn', 'Lisa Pigato', 'Aneta Laboutkova', '2026-12-14T16:00:00Z', { sport: 'Tennis' }),
+      evento('bx', 'Tyson Fury', 'Anthony Joshua', '2026-12-12T22:00:00Z', { sport: 'Mixed Martial Arts' }),
+    ];
+    expect(matchEvent('9INE x BBL', '', multi, 'E-sports')?.externalId).toBe('cs');
+    expect(matchEvent('9INE x BBL', '', multi, 'Counter-strike')?.externalId).toBe('cs');
+    expect(matchEvent('Lisa Pigato x Aneta Laboutkova', '', multi, 'Tênis')?.externalId).toBe('tn');
+    expect(matchEvent('Anthony Joshua x Tyson Fury', '', multi, 'Boxe')?.externalId).toBe('bx');
+    expect(matchEvent('9INE x BBL', '', multi, 'Tênis')).toBeNull();
+  });
+
+  it('mesmos times em outro dia e outra cidade: vale a data da tip', () => {
+    const nba = { sport: 'Basketball' };
+    const cands = [
+      evento('casa', 'Philadelphia 76ers', 'Orlando Magic', '2026-12-13T00:30:00Z', nba),
+      evento('volta', 'Orlando Magic', 'Philadelphia 76ers', '2026-12-15T00:00:00Z', nba),
+      evento('c1', 'Boston Celtics', 'Washington Wizards', '2026-12-15T00:30:00Z', nba),
+      evento('c2', 'Boston Celtics', 'Washington Wizards', '2026-12-17T00:00:00Z', nba),
+    ];
+    const casa = (game: string, hora: string, tip?: string) =>
+      matchEvent(game, '', cands, 'Basquete', undefined, { hora: new Date(hora), jogo: dataDoJogoNaTip(tip) })?.externalId;
+    // A tela de Tips traz os jogos dos ultimos 5 dias junto.
+    expect(casa('Boston Celtics x Washington Wizards', '2026-12-16T14:23:00Z', '📆 16/12/2026 21h10')).toBe('c2');
+    expect(casa('Boston Celtics x Washington Wizards', '2026-12-14T13:08:00Z', '📆 14/12/2026 21h30')).toBe('c1');
+    // Mando escrito ao contrario: a data vence o mando.
+    expect(casa('Philadelphia 76ers x Orlando Magic', '2026-12-14T16:00:00Z', '📆 14/12/2026 21h10')).toBe('volta');
+    // Sem data na tip: o jogo que ja' acabou sai, mesmo com o mando igual ao texto.
+    expect(casa('Philadelphia 76ers x Orlando Magic', '2026-12-13T20:00:00Z')).toBe('volta');
+    expect(casa('Boston Celtics x Washington Wizards', '2026-12-16T15:50:00Z', '🏆 NBA')).toBe('c2');
+  });
+
+  it('data da tip: só a da própria mensagem, em horário de Brasília', () => {
+    expect(dataDoJogoNaTip('🆚 A x B\n📆 16/12/2026 21h10\n🏆 NBA')?.toISOString()).toBe('2026-12-17T00:10:00.000Z');
+    expect(dataDoJogoNaTip('🆚 A x B\n📌 RESPONDENDO A:\n📆 14/12/2026 21h10')).toBeNull();
+    expect(dataDoJogoNaTip('📆 \n🏆 NBA')).toBeNull();
+    expect(dataDoJogoNaTip(null)).toBeNull();
+  });
+
+  it('confronto repetido em dias seguidos: vale a hora da aposta', () => {
+    const cands = [
+      evento('1', 'Alvark Tokyo', 'Levanga Hokkaido', '2026-12-12T08:05:00Z', { sport: 'Basketball' }),
+      evento('2', 'Alvark Tokyo', 'Levanga Hokkaido', '2026-12-13T06:05:00Z', { sport: 'Basketball' }),
+    ];
+    const casa = (hora: string) =>
+      matchEvent('Alvark Tokyo x Levanga Hokkaido', '', cands, 'Basquete', undefined, { hora: new Date(hora) })?.externalId;
+    expect(casa('2026-12-12T02:00:00Z')).toBe('1');
+    expect(casa('2026-12-12T09:00:00Z')).toBe('1'); // ao vivo
+    expect(casa('2026-12-13T02:00:00Z')).toBe('2');
+    expect(casa('2026-12-14T02:00:00Z')).toBe('2'); // os dois passaram: o mais recente
+  });
+
+  it('apelidos das tips que não casaram em dez/2026', () => {
+    const cands = [
+      evento('k', '1. FSV Mainz 05', '1. FC Köln', '2026-12-19T14:30:00Z'),
+      evento('q', 'Qarabağ FK', 'Kəpəz PFK', '2026-12-17T14:30:00Z'),
+      evento('l', 'OL Lyonnes (F)', 'BK Häcken FF (F)', '2026-12-16T20:00:00Z'),
+      evento('m', 'Olympique Lyonnais', 'Olympique de Marseille', '2026-12-13T19:45:00Z'),
+      evento('e', 'Beşiktaş JK', 'EA7 Emporio Armani Milano', '2026-12-16T17:00:00Z', { sport: 'Basketball' }),
+    ];
+    const casa = (jogo: string, esporte = 'Futebol') => matchEvent(jogo, '', cands, esporte)?.externalId;
+    expect(casa('Mainz 05 x Cologne')).toBe('k');
+    expect(casa('Qarabag x Kapaz')).toBe('q');
+    expect(casa('Lyon (F) x Hacken (F)')).toBe('l');
+    expect(casa('Lyon x Marseille')).toBe('m'); // o apelido feminino não vaza pro masculino
+    expect(casa('Besiktas x Olímpia Milano', 'Basquete')).toBe('e');
   });
 });
 

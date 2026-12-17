@@ -21,7 +21,8 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // "(1X2)" no fim da multipla deixa de ser lido como o jogo da perna.
 // v11: hóquei e handebol (total de gols do jogo e do time) e vôlei (handicap,
 // vencedor e total de sets), que caíam todos em ESPORTE_FORA_ESCOPO.
-export const ENGINE_VERSION = '2026-12-12-hoquei-handebol-volei-v11';
+// v12: futebol americano (placar, quartos e props), tênis, e-sports e lutas.
+export const ENGINE_VERSION = '2026-12-17-nfl-tenis-esports-lutas-v12';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é
@@ -42,7 +43,7 @@ export function settleBet(market: string, teams: Teams, score: FinalScore | null
     if (eventStatus!=='finished') return undecided('JOGO_NAO_FINALIZADO',`status "${eventStatus}"`);
     return settleBasketball(market,teams,{...context,score,teams});
   }
-  // Hóquei, handebol e vôlei: parser e avaliador próprios, mesma junção das pernas.
+  // Hóquei, handebol, vôlei, futebol americano, tênis, e-sports e lutas: parser e avaliador próprios, mesma junção das pernas.
   const outro=outroEsporte(context.sport);
   if (!outro && !['football','futebol','soccer'].includes(normalize(context.sport??''))) return undecided('ESPORTE_FORA_ESCOPO','esporte sem avaliador específico ou não identificado');
   if (eventStatus==null) return undecided('SEM_PLACAR','estado do evento não coletado');

@@ -1,8 +1,14 @@
 import { compare, handicap, unknown, validScore } from './market-evaluators';
 import { normalize, teamPick } from './market-parser';
 import { LIMITE_DO_CANAL } from './market-conditions';
+import { LINHA, NUM, num, operador } from './linhas';
+import { evaluateFutebolAmericano, pernaFutebolAmericano } from './futebol-americano';
+import { evaluateIndividual, pernaIndividual } from './tenis-esports-lutas';
 import { Condition, Evaluation, EvaluationContext, FinalScore, ParseResult, Scope, Teams } from './settlement.types';
 
+// Esportes com parser e avaliador próprios. Futebol americano está em
+// futebol-americano.ts; tênis, e-sports e lutas em tenis-esports-lutas.ts.
+//
 // Hóquei no gelo, handebol e vôlei. Regras decididas em 2026-12-12:
 // - hóquei e handebol: total de gols do jogo ou do time. Sem marca, vale o
 //   tempo regulamentar (60 min), que é o padrão das casas nesses esportes;
@@ -13,20 +19,21 @@ import { Condition, Evaluation, EvaluationContext, FinalScore, ParseResult, Scop
 // - vôlei: o placar é de sets vencidos. Handicap de sets, vencedor e total de
 //   sets. Pontos e sets parciais não são lidos.
 // - período/tempo/set parcial não é lido: o parser recusa e a aposta fica na mão.
-export type OutroEsporte = 'hockey' | 'handball' | 'volleyball';
+export type OutroEsporte = 'hockey' | 'handball' | 'volleyball' | 'american football' | 'tennis' | 'esports' | 'mma';
 const NOMES: Record<string, OutroEsporte> = {
   hockey: 'hockey', 'ice hockey': 'hockey', hoquei: 'hockey', 'hoquei no gelo': 'hockey', 'hoquei sobre o gelo': 'hockey', nhl: 'hockey',
   handball: 'handball', handebol: 'handball', andebol: 'handball',
   volleyball: 'volleyball', volei: 'volleyball', voleibol: 'volleyball',
+  'american football': 'american football', 'futebol americano': 'american football', nfl: 'american football',
+  tennis: 'tennis', tenis: 'tennis',
+  'e-sports': 'esports', esports: 'esports', 'counter-strike': 'esports', 'counter strike': 'esports', cs2: 'esports', 'dota 2': 'esports',
+  'league of legends': 'esports', lol: 'esports', valorant: 'esports',
+  'mixed martial arts': 'mma', mma: 'mma', ufc: 'mma', boxe: 'mma', boxing: 'mma',
 };
 export const outroEsporte = (sport: string | null | undefined): OutroEsporte | null => NOMES[normalize(sport ?? '')] ?? null;
 
 const fail = (reason: 'MERCADO_NAO_RECONHECIDO' | 'MERCADO_TRUNCADO', detail: string): ParseResult => ({ ok: false, reason, detail });
-const NUM = '(\\d+(?:[.,]\\d+)?)';
-const num = (s: string) => Number(s.replace(',', '.'));
 const PRORROGACAO = /\s*\((?:c\/ prorrog\.?|com prorrogacao|incl\.? prorrogacao|incluindo prorrogacao|inclui prorrogacao)\)|\s+incluindo prorrogacao\b/;
-const LINHA = new RegExp(`^(?:(.+?)\\s+)?(mais|menos|acima|abaixo|over|under)\\s*(?:de\\s*)?${NUM}$`);
-const operador = (s: string) => (/^(?:mais|acima|over)$/.test(s) ? 'OVER' as const : 'UNDER' as const);
 const ROTULO_GOLS = /^(?:total de gols|gols totais|total|gols)(?: do jogo| da partida| do time| da equipe)?$/;
 
 function gols(text: string, teams: Teams): Condition | null {
@@ -75,7 +82,10 @@ function volei(text: string, teams: Teams): Condition | null {
 }
 
 export const pernaOutroEsporte = (text: string, teams: Teams, esporte: OutroEsporte) =>
-  esporte === 'volleyball' ? volei(text, teams) : gols(text, teams);
+  esporte === 'volleyball' ? volei(text, teams)
+    : esporte === 'american football' ? pernaFutebolAmericano(text, teams)
+    : esporte === 'tennis' || esporte === 'esports' || esporte === 'mma' ? pernaIndividual(text, teams, esporte)
+    : gols(text, teams);
 
 export function parseOutroEsporte(market: string, teams: Teams, esporte: OutroEsporte): ParseResult {
   if ([...(market ?? '')].length === LIMITE_DO_CANAL) return fail('MERCADO_TRUNCADO', `texto no limite de ${LIMITE_DO_CANAL} caracteres do canal; pode faltar perna`);
@@ -84,16 +94,18 @@ export function parseOutroEsporte(market: string, teams: Teams, esporte: OutroEs
   const conditions = text.split(/\s+\/\s+/).map(p => pernaOutroEsporte(p, teams, esporte));
   return conditions.every((c): c is Condition => !!c)
     ? { ok: true, conditions }
-    : fail('MERCADO_NAO_RECONHECIDO', `mercado de ${esporte} não reconhecido: "${market}"`);
+    : fail('MERCADO_NAO_RECONHECIDO', `mercado de ${ESPORTE_PT[esporte]} não reconhecido: "${market}"`);
 }
 
-const ESPORTE_PT: Record<OutroEsporte, string> = { hockey: 'hóquei', handball: 'handebol', volleyball: 'vôlei' };
+const ESPORTE_PT: Record<OutroEsporte, string> = { hockey: 'hóquei', handball: 'handebol', volleyball: 'vôlei', 'american football': 'futebol americano', tennis: 'tênis', esports: 'e-sports', mma: 'lutas' };
 // Vôlei: alguém fechou em 3 sets (ou 2, nos torneios de melhor de 3) e o outro não.
 const setsOk = (s: FinalScore) => Math.max(s.home, s.away) <= 3 && Math.max(s.home, s.away) >= 2 && s.home !== s.away;
 
 export function evaluateOutroEsporte(c: Condition, ctx: EvaluationContext): Evaluation {
   const esporte = outroEsporte(ctx.sport);
   if (!esporte) return unknown('esporte não identificado', 'ESPORTE_FORA_ESCOPO');
+  if (esporte === 'american football') return evaluateFutebolAmericano(c, ctx);
+  if (esporte === 'tennis' || esporte === 'esports' || esporte === 'mma') return evaluateIndividual(c, ctx, esporte);
   const { home, away } = ctx.teams;
   const regulamentar = c.scope === 'REGULATION';
   const s = regulamentar ? ctx.regulation : ctx.scoreScope === 'FULL_GAME' ? ctx.score : null;

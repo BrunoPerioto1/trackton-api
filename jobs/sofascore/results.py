@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 from psycopg.types.json import Jsonb
 from settlement_adapter import (
+    CATEGORIA_CS,
     TUDO,
     FactsConfig,
     SofascoreFactsCollector,
@@ -375,11 +376,20 @@ async def main() -> None:
                 result['facts'].update(extras)
             elif result['score_scope'] == 'FULL_GAME' and (result['sport'] or '').lower() == 'basketball':
                 # Basquete: placar do jogo inteiro (com prorrogacao), 1 GET de
-                # escalacao pros props de jogador. Hoquei, handebol e volei
-                # tambem gravam FULL_GAME, mas so' com o placar: nenhum mercado
-                # deles le escalacao.
+                # escalacao pros props de jogador. Hoquei, handebol, volei, tenis
+                # e lutas tambem gravam FULL_GAME, mas so' com o placar: nenhum
+                # mercado deles le escalacao.
                 extras = await coletor.collect_basketball(external_id, result['home'] + result['away'],
                                                           config_do_evento(config, evento))
+                result['facts'].update(extras)
+            elif result['score_scope'] == 'FULL_GAME' and (result['sport'] or '').lower() == 'american football':
+                extras = await coletor.collect_american_football(external_id, (result['home'], result['away']),
+                                                                 config_do_evento(config, evento))
+                result['facts'].update(extras)
+            elif result['score_scope'] == 'FULL_GAME' and result['facts'].get('parts') \
+                    and ((evento.get('tournament') or {}).get('category') or {}).get('id') == CATEGORIA_CS:
+                extras = await coletor.collect_cs_rounds(external_id, result['facts']['parts'],
+                                                         config_do_evento(config, evento))
                 result['facts'].update(extras)
 
             linhas.append((PROVIDER, external_id, result['home'], result['away'],

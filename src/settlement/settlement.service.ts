@@ -33,7 +33,7 @@ function contexto(
             // do jogo inteiro. "Vários" da aposta cede ao esporte da perna.
             eventSport != null && isBasketball(eventSport) && (sport == null || isBasketball(sport) || normalize(sport) === 'varios')
             ? 'basketball'
-            : // Hóquei, handebol e vôlei: mesma regra, esporte pelo evento do provider.
+            : // Demais esportes com parser próprio: mesma regra, esporte pelo evento do provider.
               outroEsporte(eventSport) != null &&
                 (sport == null || outroEsporte(sport) === outroEsporte(eventSport) || normalize(sport) === 'varios')
               ? outroEsporte(eventSport)

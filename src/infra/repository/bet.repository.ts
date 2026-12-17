@@ -113,11 +113,20 @@ export class BetRepository {
   // Pendentes que ficaram sem jogo: o matching so' roda na criacao, e com
   // sport_events parado (out-dez/2026) a aposta ficava sem evento pra sempre.
   // Multipla que ja' tem perna casada fica de fora: ela tem o que liquidar.
+  async findTipText(tipId: TipId): Promise<string | null> {
+    const row = await this.dbRead
+      .selectFrom("tips")
+      .select("text")
+      .where("id", "=", tipId)
+      .executeTakeFirst();
+    return row?.text ?? null;
+  }
+
   async findPendingUnmatched(desde: Date, limite: number) {
     return this.dbRead
       .selectFrom("bets as b")
       .innerJoin("betResults as br", "br.betId", "b.id")
-      .select(["b.id", "b.game", "b.market", "b.sport", "b.betTime"])
+      .select(["b.id", "b.game", "b.market", "b.sport", "b.betTime", "b.tipId"])
       .where("br.resultId", "=", ResultIdEnum.PENDING as ResultId)
       .where("b.deletedAt", "is", null)
       .where("b.eventExternalId", "is", null)
@@ -342,6 +351,7 @@ export class BetRepository {
         "b.market",
         "b.sport",
         "b.betTime",
+        "b.tipId",
         "b.accountStakes",
       ])
       .where("b.id", "=", betId)

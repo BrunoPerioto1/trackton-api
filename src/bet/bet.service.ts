@@ -22,7 +22,7 @@ import {
   type FilterGetBets,
 } from '../infra/repository/bet.repository';
 import { SportEventRepository } from '../infra/repository/sport-event.repository';
-import { createMatchCache, matchEvent, matchEvents, paresDeBusca } from './event-matching';
+import { createMatchCache, dataDoJogoNaTip, matchEvent, matchEvents, paresDeBusca } from './event-matching';
 import type { NewBetEvent } from '../db_types/BetEvents';
 import { calculateProfit } from '../common/utils/bet.utils';
 import { BetFilterDto } from './dto/bet-filter.dto';
@@ -62,6 +62,7 @@ export class BetService {
     market: string,
     sport: string,
     betTime: Date,
+    tipId?: TipId | null,
   ) {
     const vazio = {
       evento: {
@@ -80,11 +81,17 @@ export class BetService {
         paresDeBusca([{ game, market }]),
       );
       const cache = createMatchCache();
+      // A data escrita na tip separa os jogos repetidos dos mesmos times (NBA,
+      // serie em dias seguidos). Aposta sem tip usa a hora em que foi feita.
+      const referencia = {
+        hora: betTime,
+        jogo: tipId != null ? dataDoJogoNaTip(await this.betRepository.findTipText(tipId)) : null,
+      };
 
       // Multipla de varios jogos: guarda cada confronto que casou, mesmo que
       // outro nao tenha casado — e' o que deixa liquidar perna por perna depois
       // que sport_events ja' apagou o jogo. Confronto sem match nao vira linha.
-      const confrontos = matchEvents(game, market, candidatos, sport, cache);
+      const confrontos = matchEvents(game, market, candidatos, sport, cache, referencia);
       const pernas =
         confrontos.length > 1
           ? confrontos.flatMap(({ confronto, position, match }) =>
@@ -103,7 +110,7 @@ export class BetService {
             )
           : [];
 
-      const match = matchEvent(game, market, candidatos, sport, cache);
+      const match = matchEvent(game, market, candidatos, sport, cache, referencia);
       if (!match) {
         this.logger.log(`[EVENT_MATCH] result=no_match legs=${pernas.length}`);
         return { ...vazio, pernas };
@@ -140,6 +147,7 @@ export class BetService {
         bet.market,
         bet.sport,
         bet.betTime,
+        bet.tipId,
       );
       try {
         if (resolved.evento.eventExternalId) {
@@ -213,6 +221,7 @@ export class BetService {
       betData.market,
       betData.sport,
       newBet.betTime ?? new Date(),
+      newBet.tipId,
     );
     Object.assign(newBet, evento);
 
@@ -300,6 +309,7 @@ export class BetService {
           market,
           sport,
           updateData.betTime ? new Date(updateData.betTime) : current.betTime,
+          current.tipId,
         );
         Object.assign(patch, resolved.evento);
         pernas = resolved.pernas;
