@@ -146,16 +146,27 @@ export class TipOverloadDto {
   kind!: 'aposta' | 'lado' | 'superodd';
 
   @ApiProperty({
-    enum: ['livre', 'falta', 'completo', 'abaixo_minimo', 'outro_lado'],
+    enum: ['aporte', 'extra'],
+    nullable: true,
     description:
-      'livre = não pegou nenhuma entrada anterior; falta = pegou e ainda cabe; completo = regra atingida; abaixo_minimo = sobra menos que o mínimo do canal; outro_lado = pegou o outro lado da Super Odd',
+      'Nota que cita a anterior em vez de listar: aporte = completa até a regra; extra = aposta por cima do que já saiu',
   })
-  reason!: 'livre' | 'falta' | 'completo' | 'abaixo_minimo' | 'outro_lado';
+  mode!: 'aporte' | 'extra' | null;
 
-  @ApiProperty({ description: 'Entradas anteriores listadas pelo canal' })
+  @ApiProperty({ nullable: true, description: '% que o canal diz já ter neste lado ("já temos X%")' })
+  channelPercent!: number | null;
+
+  @ApiProperty({
+    enum: ['livre', 'extra', 'falta', 'completo', 'abaixo_minimo', 'outro_lado'],
+    description:
+      'livre = não pegou nenhuma entrada anterior; extra = pegou, mas esta é por cima e vale cheia; falta = pegou e ainda cabe; completo = regra atingida; abaixo_minimo = sobra menos que o mínimo do canal; outro_lado = pegou o outro lado da Super Odd',
+  })
+  reason!: 'livre' | 'extra' | 'falta' | 'completo' | 'abaixo_minimo' | 'outro_lado';
+
+  @ApiProperty({ description: 'Entradas anteriores listadas pelo canal, ou achadas pela tip citada' })
   previousEntries!: number;
 
-  @ApiProperty({ description: 'Quantas delas o usuário planilhou (casadas pelo horário)' })
+  @ApiProperty({ description: 'Quantas delas o usuário planilhou' })
   userEntries!: number;
 
   @ApiProperty({ description: 'Soma das stakes dele nessas entradas (R$)' })

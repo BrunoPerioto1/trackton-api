@@ -18,6 +18,7 @@ import { extractAltHouses } from '../telegram/utils/alt-house.util';
 import { compactTipText } from '../telegram/utils/tip-text.util';
 import { readSlipLink, slipUrl } from '../telegram/utils/slip-link.util';
 import {
+  entersFull,
   entryInstant,
   matchUserEntries,
   parseOverloadNote,
@@ -25,6 +26,8 @@ import {
   type EntryTip,
   type OverloadNote,
 } from '../telegram/utils/overload-note.util';
+import { completeNote, type QuotedTip } from '../telegram/utils/quoted-tip.util';
+import { QuotedTips } from './quoted-tips';
 import { normalizeBetData } from '../bet/bet-normalization';
 import { createMatchCache, dataDoJogoNaTip, matchEvent, paresDeBusca, type Referencia } from '../bet/event-matching';
 import {
@@ -83,6 +86,9 @@ const SLIP_WINDOW_MS = 10 * 60 * 1000;
 @Injectable()
 export class TipsService {
   private readonly logger = new Logger(TipsService.name);
+  private readonly quotedTips = new QuotedTips((snippets, since) =>
+    this.tipsRepository.findTipsContaining(snippets, since),
+  );
 
   constructor(
     private readonly tipsRepository: TipsRepository,
@@ -228,8 +234,8 @@ export class TipsService {
   /**
    * Sobrecarga da tip pra este usuário: a nota do canal + o que ele já
    * apostou nas entradas anteriores. Cada "•" é casado pelo horário com a
-   * tip que saiu naquele minuto; só conta a que ele planilhou. null quando a
-   * tip não tem nota de sobrecarga.
+   * tip que saiu naquele minuto; sem "•" (aporte), vale a tip citada no fim.
+   * Só conta a que ele planilhou. null quando a tip não tem nota.
    */
   async overloadForUser(
     userId: number,
@@ -239,8 +245,24 @@ export class TipsService {
   ): Promise<TipOverloadDto | null> {
     const note = parseOverloadNote(tip.text);
     if (!note) return null;
+    if (note.mode) {
+      const quoted = await this.quotedOverloads(userId, [tip]);
+      return quotedOverloadDto(note, tip, limit, banca, quoted);
+    }
     const candidates = await this.tipsRepository.findTipsAtMinutes(userId as UserId, entryMinutes(note, tip.createdAt));
     return overloadDto(note, tip, limit, banca, candidates);
+  }
+
+  // Das tips que citam a entrada anterior: a cadeia de citadas e quanto o
+  // usuário apostou em cada uma.
+  private async quotedOverloads(
+    userId: number,
+    tips: { id: number | string; text: string; createdAt: Date }[],
+  ): Promise<QuotedOverloads> {
+    const chains = await this.quotedTips.chains(tips);
+    const ids = new Set([...chains.values()].flat(2).map((t) => t.id));
+    const bets = await this.tipsRepository.findStakesByTip(userId as UserId, [...ids]);
+    return { chains, stakes: new Map(bets.map((b) => [Number(b.tipId), Number(b.stake)])) };
   }
 
   // Mesma lista que o /pendentes do bot monta, só que estruturada em vez de
@@ -302,8 +324,12 @@ export class TipsService {
       const note = notes.get(Number(row.id));
       return note ? entryMinutes(note, row.createdAt) : [];
     });
-    const entryTips = await this.tipsRepository.findTipsAtMinutes(uid, [
-      ...new Map(minutes.map((m) => [m.getTime(), m])).values(),
+    const quoting = new Map(
+      [...pendentes, ...pageRows].filter((row) => notes.get(Number(row.id))?.mode).map((row) => [Number(row.id), row]),
+    );
+    const [entryTips, quoted] = await Promise.all([
+      this.tipsRepository.findTipsAtMinutes(uid, [...new Map(minutes.map((m) => [m.getTime(), m])).values()]),
+      this.quotedOverloads(userId, [...quoting.values()]),
     ]);
 
     // Poucos nomes de casa distintos se repetem em milhares de tips, e o
@@ -327,7 +353,11 @@ export class TipsService {
       // refaz a mesma conta — é o que o Planilhar usaria de qualquer forma, e
       // o campo da tela precisa abrir preenchido pra valer a pena.
       const note = notes.get(Number(row.id));
-      const overload = note ? overloadDto(note, row, limit, banca, entryTips) : null;
+      const overload = !note
+        ? null
+        : note.mode
+          ? quotedOverloadDto(note, row, limit, banca, quoted)
+          : overloadDto(note, row, limit, banca, entryTips);
       // Sobrecarga com entrada anterior planilhada: vale o que falta pra
       // regra agora, não a 🎯 da entrega (pode ser de antes de ele pegar a
       // anterior) nem a % cheia.
@@ -617,11 +647,35 @@ function overloadDto(
   });
 }
 
+interface QuotedOverloads {
+  chains: Map<number, QuotedTip[][]>;
+  /** Stake do usuário por tip. */
+  stakes: Map<number, number>;
+}
+
+// Mesma conta da overloadDto, com as entradas vindas das tips citadas.
+function quotedOverloadDto(
+  note: OverloadNote,
+  tip: { id: number | string; text: string; percent: number | string | null },
+  limit: number | null,
+  banca: number | null,
+  quoted: QuotedOverloads,
+): TipOverloadDto {
+  const percent = tip.percent != null ? Number(tip.percent) : null;
+  const full = completeNote(note, { text: tip.text, percent }, quoted.chains.get(Number(tip.id)) ?? []);
+  return userOverload(full.note, {
+    tipPercent: percent,
+    limit,
+    banca,
+    userStakes: full.tipIds.flatMap((id) => quoted.stakes.get(id) ?? []),
+  });
+}
+
 // Stake de uma sobrecarga em que o usuário já pegou entrada anterior: o que
 // falta pra regra (null = não entrar). undefined = não pegou nenhuma, vale a
 // conta de sempre.
 function overloadStake(overload: TipOverloadDto | null): number | null | undefined {
-  if (!overload || overload.reason === 'livre' || overload.remainingStake === null) return undefined;
+  if (!overload || entersFull(overload.reason) || overload.remainingStake === null) return undefined;
   return overload.remainingStake > 0 ? overload.remainingStake : null;
 }
 

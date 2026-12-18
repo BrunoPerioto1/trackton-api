@@ -14,14 +14,25 @@
  * Depois vem um "•" por entrada anterior, sempre terminando no horário em
  * que ela saiu: "• 0,62% · dupla @5.21 · FC Porto x Estrela Amadora: FC Porto -2.5 · 13/12 11h21".
  *
+ * Desde 17/12/2026 vem sem os "•", com a entrada anterior citada no fim
+ * (quoted-tip.util), em dois modelos:
+ *
+ *   APORTE: Já temos 0,79% que converge com esta seleção, conforme aposta marcada neste post. O envio de agora valeria 1,05% originalmente, e o campo apenas COMPLETA o que já temos.
+ *   SOBRECARGA: Já temos 3,05% que converge com esta seleção, conforme aposta marcada neste post.
+ *
+ * O aporte completa até a regra; a sobrecarga é aposta extra, por cima do que
+ * já saiu: ter pego as anteriores não diminui ela.
+ *
  * Os números do canal supõem que a pessoa pegou TODAS as entradas. Quem
  * filtra por % ou não deu tempo de pegar alguma tem outra conta: por isso as
  * entradas guardam o horário, pra casar com as tips que o usuário de fato
  * planilhou (userOverload).
  */
-import { extractGameFromText, ownTipText } from './tip-extractors.util';
+import { extractGameFromText, quoteLineIndex } from './tip-extractors.util';
 
 export type OverloadKind = 'aposta' | 'lado' | 'superodd';
+/** Modelos de 17/12/2026 em diante; null nos que listam as entradas com "•". */
+export type OverloadMode = 'aporte' | 'extra' | null;
 
 export interface OverloadEntry {
   percent: number;
@@ -33,6 +44,7 @@ export interface OverloadEntry {
 
 export interface OverloadNote {
   kind: OverloadKind;
+  mode: OverloadMode;
   /** % que o canal já mandou neste lado/aposta ("já tem"/"já temos"). */
   previousPercent: number | null;
   /** Maior regra do lado ("a regra agora é", "a maior regra deste lado é"). */
@@ -40,10 +52,15 @@ export interface OverloadNote {
   /** Abaixo disso o canal não manda entrar ("menos que o mínimo de 0,25%"). */
   minimumPercent: number | null;
   entries: OverloadEntry[];
+  /** As entradas achadas somam mais que o "já temos": alguma não é deste lado. */
+  overcounted?: boolean;
 }
 
-const NOTE_LINE = /^\s*[^\p{L}\n]{0,4}Sobrecarga\s*:/iu;
 const PCT = String.raw`(\d{1,3}(?:[.,]\d{1,3})?)\s*%`;
+const NOTE_LINE = /^\s*[^\p{L}\n]{0,4}(?:Sobrecarga|Aporte)\s*:/iu;
+const APORTE_LINE = /^\s*[^\p{L}\n]{0,4}Aporte\s*:/iu;
+const EXTRA_LINE = /converge com esta sele/i;
+const WOULD_BE = new RegExp(String.raw`valeria\s+${PCT}`, 'i');
 const PREVIOUS = new RegExp(String.raw`j[áa]\s+tem(?:os)?\s+${PCT}`, 'i');
 const RULE = new RegExp(String.raw`regra[^%\d]{0,30}${PCT}`, 'i');
 const MINIMUM = new RegExp(String.raw`m[íi]nimo\s+de\s+${PCT}`, 'i');
@@ -52,14 +69,16 @@ const ENTRY_AT = /·\s*(\d{1,2})\/(\d{1,2})\s+(\d{1,2})h(\d{2})\s*$/;
 
 const num = (s: string) => Number(s.replace(',', '.'));
 
-/** Índice da linha "Sobrecarga: …" no texto, ou -1. */
+/** Índice da linha "Sobrecarga: …"/"Aporte: …" no texto, ou -1. A da tip citada no fim não conta. */
 export function findOverloadNoteLine(lines: string[]): number {
-  return lines.findIndex((l) => NOTE_LINE.test(l));
+  const at = lines.findIndex((l) => NOTE_LINE.test(l));
+  const quote = quoteLineIndex(lines);
+  return quote !== -1 && at > quote ? -1 : at;
 }
 
 export function parseOverloadNote(text: string | null | undefined): OverloadNote | null {
   if (!text) return null;
-  const lines = ownTipText(text).split('\n');
+  const lines = text.split('\n');
   const at = findOverloadNoteLine(lines);
   if (at === -1) return null;
   const line = lines[at];
@@ -80,10 +99,12 @@ export function parseOverloadNote(text: string | null | undefined): OverloadNote
     });
   }
 
+  const mode = APORTE_LINE.test(line) ? 'aporte' : EXTRA_LINE.test(line) ? 'extra' : null;
   return {
+    mode,
     kind: /Super\s*Odd/i.test(line) ? 'superodd' : /esta\s+aposta/i.test(line) ? 'aposta' : 'lado',
     previousPercent: pick(PREVIOUS),
-    rulePercent: pick(RULE),
+    rulePercent: mode === 'aporte' ? pick(WOULD_BE) : pick(RULE),
     minimumPercent: pick(MINIMUM),
     entries,
   };
@@ -105,6 +126,8 @@ export function entryInstant(entry: OverloadEntry, tipCreatedAt: Date): Date | n
 export type OverloadReason =
   /** Não pegou nenhuma entrada anterior: vale a % cheia da tip. */
   | 'livre'
+  /** Pegou alguma, mas esta é extra (SOBRECARGA de 17/12 em diante): vale cheia. */
+  | 'extra'
   /** Pegou alguma: vale o que falta pra regra do lado. */
   | 'falta'
   /** Já chegou (ou passou) na regra do lado. */
@@ -116,6 +139,9 @@ export type OverloadReason =
 
 export interface UserOverload {
   kind: OverloadKind;
+  mode: OverloadMode;
+  /** "Já temos X%" do canal. */
+  channelPercent: number | null;
   reason: OverloadReason;
   /** Entradas anteriores listadas pelo canal. */
   previousEntries: number;
@@ -148,11 +174,15 @@ export function userOverload(
   const { tipPercent, limit, banca, userStakes } = opts;
   const userStake = round2(userStakes.reduce((s, v) => s + v, 0));
   const target =
-    tipPercent !== null || note.rulePercent !== null
-      ? Math.max(tipPercent ?? 0, note.rulePercent ?? 0)
-      : null;
+    note.mode === 'aporte' && note.rulePercent !== null
+      ? note.rulePercent // já temos + o que esta aporta (completeNote)
+      : tipPercent !== null || note.rulePercent !== null
+        ? Math.max(tipPercent ?? 0, note.rulePercent ?? 0)
+        : null;
   const base = {
     kind: note.kind,
+    mode: note.mode,
+    channelPercent: note.previousPercent,
     previousEntries: note.entries.length,
     userEntries: userStakes.length,
     userStake,
@@ -162,10 +192,13 @@ export function userOverload(
   const full = banca !== null && tipPercent !== null ? cap((tipPercent / 100) * banca) : null;
 
   if (userStakes.length === 0) return { ...base, reason: 'livre', remainingStake: full };
+  if (note.mode === 'extra') return { ...base, reason: 'extra', remainingStake: full };
   if (note.kind === 'superodd') return { ...base, reason: 'outro_lado', remainingStake: 0 };
   if (banca === null || target === null) return { ...base, reason: 'falta', remainingStake: null };
 
-  const falta = (target / 100) * banca - userStake;
+  // Achou entrada a mais: o que ele tem deste lado não passa do "já temos".
+  const counted = note.overcounted ? Math.min(userStake, ((note.previousPercent ?? 0) / 100) * banca) : userStake;
+  const falta = (target / 100) * banca - counted;
   if (falta < 0.01) return { ...base, reason: 'completo', remainingStake: 0 };
   if (note.minimumPercent !== null && falta < (note.minimumPercent / 100) * banca)
     return { ...base, reason: 'abaixo_minimo', remainingStake: 0 };
@@ -175,19 +208,32 @@ export function userOverload(
 const pct = (v: number) => `${String(round2(v)).replace('.', ',')}%`;
 const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`;
 
+/** Entrada inteira: não pegou as anteriores, ou esta é extra por cima delas. */
+export const entersFull = (reason: OverloadReason) => reason === 'livre' || reason === 'extra';
+
+/**
+ * "· falta R$ 13,20" da cópia. Refazer banca × % (limite editado, múltiplas
+ * contas) voltaria pra entrada cheia de quem já tem parte dela.
+ */
+export function missingStakeFromText(text: string): number | null {
+  const raw = text.match(/^⚠️ (?:Sobrecarga|Aporte) · .* · falta R\$ ([\d.]+,\d{2})$/mu)?.[1];
+  return raw ? Number(raw.replace(/\./g, '').replace(',', '.')) : null;
+}
+
 /** Linha da nota sem dados do usuário: o resumo do canal, numa linha. */
 export function overloadSummaryLine(note: OverloadNote): string {
   if (note.kind === 'superodd') return '⚠️ Super Odd · o outro lado já saiu, a casa só deixa pegar um';
   const where = note.kind === 'aposta' ? 'nesta aposta' : 'neste lado';
   const times = note.entries.length ? ` (${note.entries.length}x)` : '';
   const already = note.previousPercent !== null ? `já saiu ${pct(note.previousPercent)}` : 'já saiu entrada';
-  const parts = [`⚠️ Sobrecarga · ${already} ${where}${times}`];
+  const parts = [`⚠️ ${note.mode === 'aporte' ? 'Aporte' : 'Sobrecarga'} · ${already} ${where}${times}`];
   if (note.rulePercent !== null) parts.push(`regra ${pct(note.rulePercent)}`);
   return parts.join(' · ');
 }
 
 /** Linha da nota com o que ESTE usuário tem no lado/aposta. */
 export function personalOverloadLine(note: OverloadNote, u: UserOverload): string {
+  if (note.mode) return quotedOverloadLine(note, u);
   if (u.reason === 'livre')
     return note.kind === 'superodd'
       ? '⚠️ Super Odd · você não pegou o outro lado · pode entrar'
@@ -198,6 +244,19 @@ export function personalOverloadLine(note: OverloadNote, u: UserOverload): strin
   if (u.reason === 'completo') return `${head} · regra atingida, não entre`;
   if (u.reason === 'abaixo_minimo') return `${head} · sobra menos que o mínimo, não entre`;
   return u.remainingStake !== null ? `${head} · falta ${brl(u.remainingStake)}` : head;
+}
+
+// Modelos com a tip citada: o "já temos" do canal vai junto do que o usuário
+// tem, porque a entrada que o canal conta e não cita não dá pra achar.
+function quotedOverloadLine(note: OverloadNote, u: UserOverload): string {
+  const aporte = note.mode === 'aporte';
+  const head = `⚠️ ${aporte ? 'Aporte' : 'Sobrecarga'}${note.previousPercent !== null ? ` · canal já tem ${pct(note.previousPercent)}` : ''}`;
+  if (!u.previousEntries) return `${head} · não achei as anteriores, confira`;
+  const mine = u.userEntries ? `você ${brl(u.userStake)}` : 'você não pegou';
+  if (!aporte) return `${head}, ${mine} · aposta extra`;
+  if (u.reason === 'livre') return `${head}, ${mine} · entrada cheia`;
+  if (u.reason === 'completo') return `${head}, ${mine} · regra atingida, não entre`;
+  return u.remainingStake !== null ? `${head}, ${mine} · falta ${brl(u.remainingStake)}` : `${head}, ${mine}`;
 }
 
 /** Tip candidata a ser a de uma entrada, com a aposta do usuário nela. */

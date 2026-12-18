@@ -42,6 +42,7 @@ import type { Message } from 'telegraf/types';
 import { errorArgs } from '../common/utils/log';
 import type { MessageEntity } from 'telegraf/types';
 import { remapEntities } from './utils/tip-text.util';
+import { missingStakeFromText } from './utils/overload-note.util';
 import { withSlipParams } from './utils/slip-link.util';
 import {
   applyTipEdit,
@@ -198,7 +199,7 @@ export class BetTextService {
       const limit = totalLimit(perAccount, multi ? accounts.length : 1);
       // A 🎯 da cópia pode ter saído antes da conta nova (cortada no limite
       // de uma conta só): refaz banca × % com o limite somado.
-      if (multi && percent !== null) {
+      if (multi && percent !== null && missingStakeFromText(userMessage) === null) {
         const banca = await this.usersService.getUserStake(user.id);
         if (banca !== null) stake = (percent / 100) * banca;
       }
@@ -341,7 +342,7 @@ export class BetTextService {
     if (!house || !accounts.length) return { error: 'SEM_CONTAS' as const };
     let stake = extractRecommendedStakeFromText(text) ?? NaN;
     const percent = extractPercent(text);
-    if (percent !== null) {
+    if (percent !== null && missingStakeFromText(text) === null) {
       const banca = await this.usersService.getUserStake(user.id);
       if (banca !== null) stake = (percent / 100) * banca;
     }

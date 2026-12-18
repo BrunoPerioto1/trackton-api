@@ -5,6 +5,7 @@ import {
   extractRecommendedStakeFromText,
   ownTipText,
 } from './tip-extractors.util';
+import { missingStakeFromText } from './overload-note.util';
 
 /** O que o ✏️ Editar muda na cópia da tip: odd, limite (🚦) e casa (🏠). */
 export interface TipEditChanges {
@@ -67,7 +68,7 @@ export function recalcRecommendation(
   if (stake === null) return text;
 
   const percent = extractPercent(text);
-  if (banca !== null && percent !== null) stake = (percent / 100) * banca;
+  if (banca !== null && percent !== null) stake = missingStakeFromText(text) ?? (percent / 100) * banca;
   const limit = extractLimitFromText(text);
   if (limit !== null) stake = Math.min(stake, limit);
 

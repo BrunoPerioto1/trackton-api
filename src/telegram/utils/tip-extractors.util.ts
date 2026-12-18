@@ -2,6 +2,12 @@
 // palavra solta no corpo ("Sobrecarga: esta aposta já tem…") não conta.
 export const AVISO_HEADER = /^[^\p{L}\p{N}\n]*(SOBRECARGA|AVISO)[^\p{L}\p{N}\n]*$/iu;
 const QUOTE_LINE = /^[^\p{L}\p{N}\n]*RESPONDENDO A\b/iu;
+
+/** Índice da linha "📌 RESPONDENDO A:", ou -1. */
+export function quoteLineIndex(lines: string[]): number {
+  return lines.findIndex((l) => QUOTE_LINE.test(l));
+}
+
 // Casa, jogo, esporte, mercado e odd, uma por linha depois do cabeçalho.
 const AVISO_FIELDS = 5;
 

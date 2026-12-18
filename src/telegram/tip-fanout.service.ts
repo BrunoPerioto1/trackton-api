@@ -21,7 +21,7 @@ import {
   DISCARDED_BANNER,
 } from './utils/tip-text.util';
 import { errorArgs } from '../common/utils/log';
-import { personalOverloadLine } from './utils/overload-note.util';
+import { entersFull, personalOverloadLine } from './utils/overload-note.util';
 import { HouseService } from '../house/house.service';
 import { HouseAccountService } from '../house/house-account.service';
 import { allocateStake, isMultiAccount, totalLimit, type ActiveAccount } from '../house/house-accounts.util';
@@ -260,7 +260,7 @@ export class TipFanoutService {
         // Já pegou entrada anterior deste lado: só o que falta pra regra
         // (0 = não entrar: regra atingida, abaixo do mínimo ou o outro lado
         // da Super Odd).
-        if (overload && overload.reason !== 'livre' && overload.remainingStake !== null)
+        if (overload && !entersFull(overload.reason) && overload.remainingStake !== null)
           recommendedStake = overload.remainingStake;
         if (multi) {
           const parts = allocateStake(Number(recommendedStake.toFixed(2)), accounts, perAccount);

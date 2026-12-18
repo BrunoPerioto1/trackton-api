@@ -209,6 +209,30 @@ export class TipsRepository {
       .execute();
   }
 
+  /** Tips com um dos trechos no texto: candidatas a ser a citada num aporte. */
+  async findTipsContaining(snippets: string[], since: Date) {
+    if (!snippets.length) return [];
+    const patterns = snippets.map((s) => `%${s.replace(/[\\%_]/g, (c) => '\\' + c)}%`);
+    return this.dbWrite
+      .selectFrom('tips')
+      .select(['id', 'text', 'percent', 'createdAt'])
+      .where('createdAt', '>=', since)
+      .where((eb) => eb.or(patterns.map((p) => eb('text', 'like', p))))
+      .execute();
+  }
+
+  /** Stake do usuário em cada uma das tips que ele planilhou. */
+  async findStakesByTip(userId: UserId, tipIds: number[]) {
+    if (!tipIds.length) return [];
+    return this.dbWrite
+      .selectFrom('bets')
+      .select(['tipId', 'stake'])
+      .where('userId', '=', userId)
+      .where('deletedAt', 'is', null)
+      .where('tipId', 'in', tipIds as TipId[])
+      .execute();
+  }
+
   async countListRows(userId: UserId, minPercentFilter: number | null, filter: TipListFilter) {
     const row = await this.listFiltered(userId, minPercentFilter, filter)
       .select((eb) => eb.fn.countAll<string>().as('total'))

@@ -259,7 +259,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   // Nota "Sobrecarga: esta aposta já tem…" + um "•" por entrada anterior:
   // vira uma linha só, e as entradas saem (o site mostra o detalhe).
   const noteIdx = findOverloadNoteLine(lines);
-  const note = noteIdx > protectedUntil && noteIdx < ownLines ? parseOverloadNote(lines.slice(noteIdx).join('\n')) : null;
+  const note = noteIdx > protectedUntil ? parseOverloadNote(lines.slice(noteIdx).join('\n')) : null;
   const noteLines = new Set<number>();
   if (note) for (let i = noteIdx; i <= noteIdx + note.entries.length; i++) noteLines.add(i);
 
