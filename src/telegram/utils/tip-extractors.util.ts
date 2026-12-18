@@ -111,7 +111,8 @@ export function extractGameFromText(text: string): string | null {
 export function extractMarketFromText(text: string): string | null {
   if (!text) return null;
   text = ownTipText(text);
-  const m = text.match(/^📌\s*(.+)$/m);
+  // "📌 RESPONDENDO A:" também começa com 📌 e vem antes do mercado da citada.
+  const m = text.match(/^📌(?!\s*RESPONDENDO A\b)\s*(.+)$/im);
   return m ? m[1].trim() : (getAvisoLines(text)?.[3] ?? null);
 }
 

@@ -4,7 +4,7 @@ import { altHouseText, extractAltHouses } from './alt-house.util';
 import { parseOverloadNote } from './overload-note.util';
 import { applyTipEdit, recalcRecommendation } from './tip-edit.util';
 import {
-  extractCalcLinkFromEntities, extractHouseFromText, extractLimitFromText, extractLinkFromText, extractPercent,
+  extractCalcLinkFromEntities, extractHouseFromText, extractLimitFromText, extractLinkFromText, extractMarketFromText, extractPercent,
   extractRecommendedStakeFromText, ownTipText, parseBetLocal,
 } from './tip-extractors.util';
 import { compactTipText } from './tip-text.util';
@@ -130,6 +130,7 @@ describe('citação em que a citada é a tip', () => {
   const esperado = {
     game: 'Jablonec x FC Iberia 1999 / FK Kauno Zalgiris x SC Freiburg',
     sport: 'Futebol',
+    market: 'FK Jablonec / SC Freiburg - Resultado final (1X2)',
     odd: 2.15,
   };
 
@@ -141,7 +142,7 @@ describe('citação em que a citada é a tip', () => {
   ])('%s: continua lendo a citada', (_, linhas) => {
     const t = linhas.join('\n');
     expect(ownTipText(t)).toBe(t);
-    expect(parseBetLocal(t)).toMatchObject(esperado);
+    expect(parseBetLocal(t)).toEqual(esperado);
     expect(extractHouseFromText(t)).toBe('Betazo');
     expect(extractLimitFromText(t)).toBe(325.5);
     expect(compactTipText<MessageEntity>(t, undefined).text).toContain('\n🏷 2.15 · +1,7%');
@@ -151,7 +152,11 @@ describe('citação em que a citada é a tip', () => {
     const t = ['6,83% @1,61 nessa linha.', '', '📌 RESPONDENDO A:', 'SOBRECARGA', '', 'Cloudbet', 'A x B', 'Basquete', 'Under', '2.13',
       '6,44%'].join('\n');
     expect(ownTipText(t)).toBe(t);
-    expect(parseBetLocal(t)).toMatchObject({ game: 'A x B', sport: 'Basquete', odd: 2.13 });
+    expect(parseBetLocal(t)).toEqual({ game: 'A x B', sport: 'Basquete', market: 'Under', odd: 2.13 });
+  });
+
+  it('sem mercado em lugar nenhum: null, nunca "RESPONDENDO A:"', () => {
+    expect(extractMarketFromText('vou mandar só superodds\n\n📌 RESPONDENDO A:')).toBeNull();
   });
 
   it('tip com emoji que cita uma SOBRECARGA', () => {
