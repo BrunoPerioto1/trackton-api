@@ -1,3 +1,5 @@
+import { ownTipText } from './tip-extractors.util';
+
 /**
  * Casas alternativas da cópia da tip: o compactTipText transforma
  * "2,45 @1,92 https://stake…" em
@@ -23,7 +25,7 @@ const brl = (v: number) => v.toFixed(2).replace('.', ',');
 export function extractAltHouses(text: string | null | undefined): AltHouse[] {
   if (!text) return [];
   const out: AltHouse[] = [];
-  for (const line of text.split('\n')) {
+  for (const line of ownTipText(text).split('\n')) {
     const m = line.match(ALT_LINE);
     if (!m) continue;
     const odd = num(m[2]);

@@ -1,4 +1,5 @@
 import { findOverloadNoteLine, overloadSummaryLine, parseOverloadNote, type OverloadNote } from './overload-note.util';
+import { AVISO_HEADER, ownTipText } from './tip-extractors.util';
 
 export function escapeHtml(text: string): string {
   return text
@@ -134,9 +135,6 @@ const DROP_LINES: RegExp[] = [
   /^\s*Limite padrão cadastrado:/i, // repete o 🚦 do grupo
 ];
 
-// Cabeçalho do template sem emoji: a linha é só "SOBRECARGA"/"AVISO". A
-// palavra solta no corpo ("Sobrecarga: esta aposta já tem…") não conta.
-const AVISO_HEADER = /^[^\p{L}\p{N}\n]*(SOBRECARGA|AVISO)[^\p{L}\p{N}\n]*$/iu;
 const AVISO_LABELS = ['🏠 ', '🆚 ', '⚽️ ', '📌 ', '🏷 '];
 const DATE_LINE = /^\s*\d{1,2}\/\d{1,2}\/\d{4}\b/;
 
@@ -212,7 +210,11 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   // sem ela sai a do canal, igual pra todo mundo.
   overloadLine?: (note: OverloadNote) => string,
 ): { text: string; entities: E[] | undefined } {
-  const hasTag = /🏷/u.test(text);
+  // A tip citada no fim de uma SOBRECARGA fica na cópia, mas não conta: nem o
+  // 🏷 dela faz o texto passar por tip com emoji, nem recebe a % e a justa.
+  const own = ownTipText(text);
+  const ownLines = own === text ? Infinity : own.split('\n').length;
+  const hasTag = /🏷/u.test(own);
   const aviso = !hasTag && text.split('\n').some((l) => AVISO_HEADER.test(l));
   if (aviso) {
     const labeled = avisoToEmoji(text, entities);
@@ -243,8 +245,8 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
 
   // % e odd justa vão pra linha da odd: no SOBRECARGA/AVISO é a 5ª linha
   // posicional (os extractors leem o número do começo dela).
-  const pctIdx = lines.findIndex((l, i) => i > protectedUntil && PERCENT_LINE.test(l));
-  const justaIdx = lines.findIndex((l, i) => i > protectedUntil && JUSTA_LINE.test(l));
+  const pctIdx = lines.findIndex((l, i) => i > protectedUntil && i < ownLines && PERCENT_LINE.test(l));
+  const justaIdx = lines.findIndex((l, i) => i > protectedUntil && i < ownLines && JUSTA_LINE.test(l));
   const oddIdx = aviso ? protectedUntil : lines.findIndex((l) => /🏷/.test(l));
 
   // null = corta; string = troca; undefined = igual
@@ -257,7 +259,7 @@ export function compactTipText<E extends PositionedEntity & { type: string; url?
   // Nota "Sobrecarga: esta aposta já tem…" + um "•" por entrada anterior:
   // vira uma linha só, e as entradas saem (o site mostra o detalhe).
   const noteIdx = findOverloadNoteLine(lines);
-  const note = noteIdx > protectedUntil ? parseOverloadNote(lines.slice(noteIdx).join('\n')) : null;
+  const note = noteIdx > protectedUntil && noteIdx < ownLines ? parseOverloadNote(lines.slice(noteIdx).join('\n')) : null;
   const noteLines = new Set<number>();
   if (note) for (let i = noteIdx; i <= noteIdx + note.entries.length; i++) noteLines.add(i);
 

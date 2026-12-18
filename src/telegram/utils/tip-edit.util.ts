@@ -3,6 +3,7 @@ import {
   extractOddFromText,
   extractPercent,
   extractRecommendedStakeFromText,
+  ownTipText,
 } from './tip-extractors.util';
 
 /** O que o ✏️ Editar muda na cópia da tip: odd, limite (🚦) e casa (🏠). */
@@ -26,10 +27,11 @@ export function tipEditError(changes: TipEditChanges): string | null {
 
 /**
  * Troca 🏷, 🚦 e 🏠 no texto da cópia. Linha que não existe no card fica como
- * está (tip sem 🚦 não ganha limite).
+ * está (tip sem 🚦 não ganha limite). A tip citada no fim não é mexida.
  */
 export function applyTipEdit(text: string, changes: TipEditChanges): string {
-  let out = text;
+  const own = ownTipText(text);
+  let out = own;
   if (changes.odd != null)
     out = out.replace(
       /🏷\s*([\d]+(?:[.,][\d]+)?)/,
@@ -42,7 +44,7 @@ export function applyTipEdit(text: string, changes: TipEditChanges): string {
     );
   if (changes.house != null && changes.house.trim())
     out = out.replace(/^🏠\s*.*$/m, `🏠 ${changes.house.trim()}`);
-  return out;
+  return out + text.slice(own.length);
 }
 
 /** O limite do card mudou com a edição (aí a stake é refeita pela banca). */

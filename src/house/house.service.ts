@@ -5,6 +5,7 @@ import { HouseFilterRequestDto } from './dto/house.filter.dto';
 import type { UserId } from '../db_types/Users';
 import type { BettingHouseId } from '../db_types/BettingHouse';
 import { matchHouseIdByName } from '../common/utils/house-match.util';
+import { ownTipText } from '../telegram/utils/tip-extractors.util';
 
 @Injectable()
 export class HouseService {
@@ -119,6 +120,7 @@ export class HouseService {
    */
   async findHouseFromText(message: string, houses?: FindAllHousesDTO[]) {
     if (!message) return null;
+    message = ownTipText(message); // a tip citada no fim não é a casa desta
 
     let rawHouseName = message.match(/🏠\s*(.+)/)?.[1];
     if (!rawHouseName) {

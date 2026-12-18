@@ -1,9 +1,38 @@
+// Cabeçalho do template sem emoji: a linha é só "SOBRECARGA"/"AVISO". A
+// palavra solta no corpo ("Sobrecarga: esta aposta já tem…") não conta.
+export const AVISO_HEADER = /^[^\p{L}\p{N}\n]*(SOBRECARGA|AVISO)[^\p{L}\p{N}\n]*$/iu;
+const QUOTE_LINE = /^[^\p{L}\p{N}\n]*RESPONDENDO A\b/iu;
+// Casa, jogo, esporte, mercado e odd, uma por linha depois do cabeçalho.
+const AVISO_FIELDS = 5;
+
+/**
+ * A tip sem a citada no fim. SOBRECARGA/AVISO que responde outra tip traz ela
+ * depois de "📌 RESPONDENDO A:", e os emojis (🏠 🆚 📌 🏷 🚦) da citada eram
+ * lidos no lugar dos campos dela. Só corta quando o próprio aviso é uma tip
+ * (a 5ª linha é a odd): em "AVISO / VOLTOU / RESPONDENDO A: …" e na citação
+ * sem aviso antes, a citada É a tip. A 🎯 e o 💰 da cópia entregue vêm depois
+ * da citação: quem lê esses dois usa o texto inteiro.
+ */
+export function ownTipText(text: string): string {
+  const lines = (text ?? '').split('\n');
+  const header = lines.findIndex((l) => AVISO_HEADER.test(l));
+  if (header === -1) return text;
+  const quote = lines.findIndex((l, i) => i > header && QUOTE_LINE.test(l));
+  if (quote === -1) return text;
+  const fields = lines.slice(header + 1, quote).filter((l) => l.trim());
+  // Na cópia entregue a linha da odd já vem com o 🏷 (avisoToEmoji).
+  const odd = fields[AVISO_FIELDS - 1]?.trim().match(/^(?:🏷\s*)?([\d.,]+)/u)?.[1];
+  if (!(Number(odd?.replace(',', '.')) > 1)) return text;
+  return lines.slice(0, quote).join('\n');
+}
+
 // Desde as casas offshore o canal manda "🚦 Limite da aposta: US$8,70
 // (R$50,00)". A banca do usuário é em reais, então vale o R$ entre
 // parênteses; o US$ nunca pode ser lido como real. Linha só em US$ (ou
 // "US$??,00") não tem limite em R$ → null, sem chutar conversão.
 export function extractLimitFromText(text: string): number | null {
   if (!text) return null;
+  text = ownTipText(text);
   const limitLine =
     text.match(/^.*🚦.*$/m)?.[0] ??
     text.match(/^.*\b(limite|limit|max|máximo)\b.*$/im)?.[0];
@@ -49,6 +78,7 @@ function getAvisoLines(text: string): string[] | null {
 
 export function extractOddFromText(text: string): number | null {
   if (!text) return null;
+  text = ownTipText(text);
   // Só no começo da linha: "🔗 Abrir na Stake · 🏷 1,95 …" é de outra casa.
   const m = text.match(/^\s*🏷\s*([\d]+(?:[.,][\d]+)?)/m);
   // SOBRECARGA/AVISO: a linha pode vir como "2.60 · +3,24% · justa 2.153".
@@ -60,25 +90,28 @@ export function extractOddFromText(text: string): number | null {
 
 export function extractHouseFromText(text: string): string | null {
   if (!text) return null;
+  text = ownTipText(text);
   const m = text.match(/^🏠\s*(.+)$/m);
   return m ? m[1].trim() : (getAvisoLines(text)?.[0] ?? null);
 }
 
 export function extractGameFromText(text: string): string | null {
   if (!text) return null;
+  text = ownTipText(text);
   const m = text.match(/^🆚\s*(.+)$/m);
   return m ? m[1].trim() : (getAvisoLines(text)?.[1] ?? null);
 }
 
 export function extractMarketFromText(text: string): string | null {
   if (!text) return null;
+  text = ownTipText(text);
   const m = text.match(/^📌\s*(.+)$/m);
   return m ? m[1].trim() : (getAvisoLines(text)?.[3] ?? null);
 }
 
 export function extractLinkFromText(text: string): string | null {
   if (!text) return null;
-  const m = text.match(/https?:\/\/\S+/);
+  const m = ownTipText(text).match(/https?:\/\/\S+/);
   return m ? m[0] : null;
 }
 
@@ -105,8 +138,9 @@ export function extractCalcLinkFromEntities(
     | null
     | undefined,
 ): string | null {
+  text = ownTipText(text ?? '');
   const links = (Array.isArray(entities) ? entities : []).filter(
-    (e) => e.type === 'text_link' && typeof e.url === 'string',
+    (e) => e.type === 'text_link' && typeof e.url === 'string' && e.offset < text.length,
   );
 
   const host = calcHost();
@@ -116,18 +150,19 @@ export function extractCalcLinkFromEntities(
   if (byHost) return byHost.url as string;
 
   const byLabel = links.find((e) =>
-    CALC_LINK_LABEL.test((text ?? '').slice(e.offset, e.offset + e.length)),
+    CALC_LINK_LABEL.test(text.slice(e.offset, e.offset + e.length)),
   );
   if (byLabel) return byLabel.url as string;
 
   // Fallback pro caso raro da URL vir colada no texto em vez de embutida.
   if (!host) return null;
-  const raw = (text ?? '').match(new RegExp(`https?://(?:[\\w-]+\\.)*${host}(?![\\w.-])\\S*`, 'i'));
+  const raw = text.match(new RegExp(`https?://(?:[\\w-]+\\.)*${host}(?![\\w.-])\\S*`, 'i'));
   return raw ? raw[0] : null;
 }
 
 export function extractPercent(text: string): number | null {
   if (!text) return null;
+  text = ownTipText(text);
 
   // O emoji usado antes do percentual varia por ADM/fonte (🛑, 🔴, etc.) e o
   // formato SOBRECARGA/AVISO nem tem emoji — então não fixa em nenhum
@@ -153,6 +188,7 @@ export function extractPercent(text: string): number | null {
 
 export function extractSportFromText(text: string): string | null {
   if (!text) return null;
+  text = ownTipText(text);
   const m = text.match(/^⚽\ufe0f?\s*(.+)$/m);
   return m ? m[1].trim() : (getAvisoLines(text)?.[2] ?? null);
 }

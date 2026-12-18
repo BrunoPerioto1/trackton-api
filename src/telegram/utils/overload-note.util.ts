@@ -19,7 +19,7 @@
  * entradas guardam o horário, pra casar com as tips que o usuário de fato
  * planilhou (userOverload).
  */
-import { extractGameFromText } from './tip-extractors.util';
+import { extractGameFromText, ownTipText } from './tip-extractors.util';
 
 export type OverloadKind = 'aposta' | 'lado' | 'superodd';
 
@@ -59,7 +59,7 @@ export function findOverloadNoteLine(lines: string[]): number {
 
 export function parseOverloadNote(text: string | null | undefined): OverloadNote | null {
   if (!text) return null;
-  const lines = text.split('\n');
+  const lines = ownTipText(text).split('\n');
   const at = findOverloadNoteLine(lines);
   if (at === -1) return null;
   const line = lines[at];
