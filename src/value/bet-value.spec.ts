@@ -1,0 +1,298 @@
+import { checkBetValue, type BetToCheck } from './bet-value';
+import { removeMargin } from './odds-math';
+import { groupMatches, type PinnacleEvent } from './pinnacle-price';
+import { PinnoddsClient, pinnoddsSportId } from './pinnodds.client';
+import { sourceFailureText, valueMessage } from './value-message.util';
+import { isValueCaption } from './value-photo.service';
+
+const jogo = (
+  event_id: number,
+  home: string,
+  away: string,
+  extra: Partial<PinnacleEvent> = {},
+): PinnacleEvent => ({
+  event_id,
+  home,
+  away,
+  starts: '2026-12-20T16:30:00Z',
+  periods: {
+    num_0: {
+      status: 'open',
+      money_line: { home: 2.45, draw: 3.3, away: 2.9 },
+      totals: {
+        '2.5': { points: 2.5, over: 1.9, under: 1.98 },
+        '2.25': { points: 2.25, over: 1.7, under: 2.2 },
+      },
+    },
+  },
+  ...extra,
+});
+// Quadro de escanteios e especiais vêm como linhas à parte, ligadas ao jogo.
+const especial = (
+  parent_id: number,
+  special: string,
+  opcoes: [string, number, number?][],
+  campo = 'num_0',
+): PinnacleEvent =>
+  jogo(900, '-', '-', {
+    parent_id,
+    special,
+    periods: {},
+    special_markets: {
+      [campo]: [
+        {
+          prices: opcoes.map(([name, price, points]) => ({
+            name,
+            price,
+            points: points ?? null,
+          })),
+        },
+      ],
+    },
+  });
+const VENCE_E_AMBAS: [string, number][] = [
+  ['Yes & Cremonese', 5.5],
+  ['Yes & Draw', 4.4],
+  ['Yes & Lazio', 5],
+  ['No & Cremonese', 4.4],
+  ['No & Draw', 8],
+  ['No & Lazio', 3.6],
+];
+const eventos: PinnacleEvent[] = [
+  jogo(1, 'Cremonese', 'Lazio'),
+  jogo(2, 'Napoli', 'Torino'),
+  jogo(4, 'West Bromwich Albion', 'Sheffield United'),
+  jogo(3, 'Cremonese (Corners)', 'Lazio (Corners)', {
+    parent_id: 1,
+    periods: {
+      num_0: {
+        status: 'open',
+        totals: { '9.5': { points: 9.5, over: 1.67, under: 2.21 } },
+      },
+    },
+  }),
+  especial(1, 'Both Teams To Score and Moneyline', VENCE_E_AMBAS),
+  // "Ambas marcam" do jogo vem no money_line: home = sim.
+  jogo(5, 'Cremonese', 'Lazio', {
+    parent_id: 1,
+    special: 'Both Teams To Score?',
+    periods: {
+      num_0: {
+        status: 'open',
+        money_line: { home: 1.96, away: 1.89, draw: null },
+      },
+    },
+  }),
+];
+const quadro = groupMatches(eventos);
+const nba = groupMatches([
+  jogo(10, 'Minnesota Timberwolves', 'Los Angeles Lakers'),
+  especial(10, "De'Aaron Fox Total Points", [
+    ['Over', 1.909, 24.5],
+    ['Under', 1.833, 24.5],
+  ]),
+  especial(10, 'Walker Kessler Total Pts & Rebs & Asts', [
+    ['Over', 1.85, 25.5],
+    ['Under', 1.9, 25.5],
+  ]),
+]);
+const agora = new Date('2026-12-20T12:00:00Z');
+const aposta = (extra: Partial<BetToCheck> = {}): BetToCheck => ({
+  game: 'Cremonese x Lazio',
+  sport: 'Futebol',
+  market: 'Mais de 2.5 - Total de gols',
+  odd: 2.1,
+  ...extra,
+});
+const checa = (extra: Partial<BetToCheck> = {}) =>
+  checkBetValue(aposta(extra), quadro, agora);
+
+describe('checkBetValue', () => {
+  it('acha o jogo e diz que vale', () => {
+    const r = checa();
+    if (!r.ok) throw new Error(r.reason);
+    expect(r.matches.map((m) => m.event_id)).toEqual([1]);
+    expect(r.value.ev).toBeGreaterThan(0.06);
+    expect(r.canPush).toBe(false);
+    const texto = valueMessage(aposta(), r, 10000);
+    expect(texto).toContain('✅ Vale · EV +');
+    expect(texto).toContain('20/12');
+    expect(texto).toMatch(/🎯 R\$ \d+,\d{2} · \d,\d{2}% da banca/);
+  });
+
+  it('abaixo da justa não vale e não recomenda stake', () => {
+    const r = checa({ odd: 1.85 });
+    const texto = valueMessage(aposta({ odd: 1.85 }), r, 10000);
+    expect(texto).toContain('❌ Não vale · EV -');
+    expect(texto).not.toContain('🎯');
+  });
+
+  it('mando invertido no print continua no time certo', () => {
+    const a = checa({ market: 'Lazio - Resultado final', odd: 3 });
+    const b = checa({
+      game: 'Lazio x Cremonese',
+      market: 'Lazio - Resultado final',
+      odd: 3,
+    });
+    if (!a.ok || !b.ok) throw new Error('sem cálculo');
+    expect(b.value).toEqual(a.value);
+  });
+
+  it('linha de quarto avisa que pode devolver', () => {
+    const r = checa({ market: 'Mais de 2.25 - Total de gols', odd: 1.9 });
+    expect(r).toMatchObject({ ok: true, canPush: true });
+    expect(valueMessage(aposta(), r, null)).toContain('pode devolver');
+  });
+
+  it.each([
+    ['JOGO', { game: 'Santos x Bahia' }],
+    [
+      'COMBINADA',
+      { market: 'Lazio - Resultado final / Mais de 2.5 - Total de gols' },
+    ],
+    ['SEM_PRECO', { market: 'Mais de 4.5 - Total de gols' }],
+    ['MERCADO', { market: 'Primeiro lateral do jogo' }],
+  ])('%s: explica o motivo em vez de chutar', (reason, extra) => {
+    const r = checa(extra);
+    expect(r).toMatchObject({ ok: false, reason });
+    expect(valueMessage(aposta(extra), r, 10000)).toContain('🤷');
+  });
+
+  const justa = (extra: Partial<BetToCheck>, board = quadro) => {
+    const r = checkBetValue(aposta(extra), board, agora);
+    if (!r.ok) throw new Error(r.reason);
+    return 1 / r.value.fairOdd;
+  };
+
+  it('ambas marcam e escanteios saem do quadro próprio', () => {
+    expect(justa({ market: 'Não - Ambas marcam' })).toBeCloseTo(
+      removeMargin([1.96, 1.89])![1],
+      10,
+    );
+    expect(
+      justa({ market: 'Menos de 9.5 - Total de escanteios do jogo' }),
+    ).toBeCloseTo(removeMargin([1.67, 2.21])![1], 10);
+  });
+
+  it('combinada do mesmo jogo usa o par pronto, não o produto', () => {
+    expect(
+      justa({ market: 'Lazio e não ambas marcam - Resultado e ambas marcam' }),
+    ).toBeCloseTo(removeMargin(VENCE_E_AMBAS.map(([, o]) => o))![5], 10);
+  });
+
+  it('múltipla multiplica as pernas e para na que não tem preço', () => {
+    const dupla = {
+      game: 'Cremonese x Lazio / Napoli x Torino',
+      market: 'Lazio / Torino - Resultado final',
+      odd: 9,
+    };
+    const perna = removeMargin([2.45, 3.3, 2.9])![2];
+    expect(justa(dupla)).toBeCloseTo(perna * perna, 10);
+    const r = checa({ ...dupla, market: 'Lazio / Torino (-3.5) - Handicap' });
+    expect(r.ok).toBe(false);
+    const semJogo = checa({
+      ...dupla,
+      game: 'Cremonese x Lazio / Santos x Bahia',
+    });
+    expect(semJogo).toMatchObject({ reason: 'JOGO', game: 'Santos x Bahia' });
+    expect(valueMessage(aposta(), semJogo, null)).toContain('Santos x Bahia');
+  });
+
+  it('jogador: acha pelo nome e mostra a linha que existe', () => {
+    const base = {
+      game: 'Minnesota Timberwolves x LA Lakers',
+      sport: 'Basquete',
+    };
+    expect(
+      justa({ ...base, market: 'DeAaron Fox 25+ - Pontos' }, nba),
+    ).toBeCloseTo(removeMargin([1.909, 1.833])![0], 10);
+    const r = checkBetValue(
+      aposta({
+        ...base,
+        market: 'Walker Kessler mais de 22,5 - Pontos + rebotes + assistências',
+      }),
+      nba,
+      agora,
+    );
+    expect(r).toMatchObject({
+      reason: 'SEM_PRECO',
+      otherLine: { points: 25.5 },
+    });
+    expect(valueMessage(aposta(), r, null)).toContain('só tem a linha 25,5');
+  });
+
+  it('apelido acha o jogo, mas não troca um time por outro parecido', () => {
+    expect(checa({ game: 'West Brom x Sheffield Utd' }).ok).toBe(true);
+    expect(checa({ game: 'West Brom x Sheffield Wednesday' })).toMatchObject({
+      reason: 'JOGO',
+    });
+  });
+
+  it('EV alto demais pede conferência', () => {
+    expect(
+      valueMessage(aposta({ odd: 3 }), checa({ odd: 3 }), 10000),
+    ).toContain('Confira jogo');
+  });
+});
+
+describe('PinnoddsClient', () => {
+  const resposta = (
+    status: number,
+    body: unknown,
+    headers: Record<string, string> = {},
+  ) => new Response(JSON.stringify(body), { status, headers });
+  let busca: jest.SpyInstance;
+  beforeEach(() => {
+    process.env.PINNODDS_API_KEY = 'teste';
+    busca = jest.spyOn(globalThis, 'fetch');
+  });
+  afterEach(() => {
+    delete process.env.PINNODDS_API_KEY;
+    busca.mockRestore();
+  });
+
+  it('tira os quadros de escanteios e reaproveita a lista por um minuto', async () => {
+    busca.mockResolvedValue(
+      resposta(200, {
+        events: [...eventos, jogo(3, 'Cremonese', 'Lazio', { parent_id: 1 })],
+      }),
+    );
+    const client = new PinnoddsClient();
+    expect(await client.upcoming(1)).toHaveLength(3);
+    await client.upcoming(1);
+    expect(busca).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['CHAVE_RECUSADA', () => resposta(401, {})],
+    ['SEM_COTA', () => resposta(429, {})],
+    [
+      'ODDS_PARADAS',
+      () => resposta(200, { events: [] }, { 'x-data-status': 'stale' }),
+    ],
+    ['INDISPONIVEL', () => resposta(500, {})],
+  ])('%s', async (reason, r) => {
+    busca.mockResolvedValue(r());
+    await expect(new PinnoddsClient().upcoming(1)).rejects.toMatchObject({
+      reason,
+    });
+  });
+
+  it('sem chave não chama a rede', async () => {
+    delete process.env.PINNODDS_API_KEY;
+    await expect(new PinnoddsClient().upcoming(1)).rejects.toMatchObject({
+      reason: 'SEM_CHAVE',
+    });
+    expect(busca).not.toHaveBeenCalled();
+    expect(sourceFailureText('SEM_CHAVE')).toContain('chave');
+  });
+});
+
+it('esporte e legenda', () => {
+  expect(pinnoddsSportId('Vôlei')).toBe(14);
+  expect(pinnoddsSportId('Tênis')).toBeNull();
+  for (const legenda of ['vale', 'Vale?', '/vale', 'vale 99play'])
+    expect(isValueCaption(legenda)).toBe(true);
+  for (const legenda of ['valebet', '99play', 'Vai de Bet', undefined])
+    expect(isValueCaption(legenda)).toBe(false);
+});

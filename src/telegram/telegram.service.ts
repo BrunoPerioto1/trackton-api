@@ -9,6 +9,7 @@ import { TelegramCallbackService } from './telegram-callback.service';
 import { TipsGroupService } from './tips-group.service';
 import { EDIT_PROMPT_HEADER_RE } from './messages.const';
 import { parseBetLocal } from './utils/tip-extractors.util';
+import { isValueCaption, ValuePhotoService } from '../value/value-photo.service';
 
 // Bootstrap do bot: conecta cada evento do Telegraf no
 // serviço responsável. A lógica de verdade (comandos, fan-out de tips,
@@ -24,6 +25,7 @@ export class TelegramService implements OnModuleInit {
     private readonly tipFanoutService: TipFanoutService,
     private readonly callbackService: TelegramCallbackService,
     private readonly tipsGroup: TipsGroupService,
+    private readonly valuePhoto: ValuePhotoService,
   ) {}
 
   onModuleInit() {
@@ -102,6 +104,11 @@ export class TelegramService implements OnModuleInit {
           msg.text ?? '',
         );
         return;
+      }
+
+      // Print com a legenda "vale": só responde EV e stake, não registra.
+      if (msg.photo && isValueCaption(msg.caption)) {
+        if (await this.valuePhoto.handle(ctx, { ...msg, photo: msg.photo })) return;
       }
 
       // Print de bilhete: só entra no fluxo de visão quando a legenda NÃO é

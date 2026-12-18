@@ -19,6 +19,7 @@ import { TelegramCallbackService } from '../telegram/telegram-callback.service';
 import { RateLimitModule } from './rate-limit.module';
 import { TipWebAppController } from '../telegram/tip-webapp.controller';
 import { TipWebAppService } from '../telegram/tip-webapp.service';
+import { ValueModule } from './value.module';
 
 @Module({
   imports: [
@@ -30,6 +31,7 @@ import { TipWebAppService } from '../telegram/tip-webapp.service';
     BetSlipModule,
     TelegramBotModule,
     RateLimitModule,
+    ValueModule,
   ],
   controllers: [TelegramController, AccessController, TipWebAppController],
   providers: [
