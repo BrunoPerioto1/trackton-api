@@ -24,19 +24,35 @@ const linhaOk = (n: number) => Number.isFinite(n) && n >= 0 && n <= 400 && (n * 
 
 // Métricas do coletor (BASKETBALL_PLAYER_KEYS): points, rebounds, assists, threes, steals, blocks.
 const PALAVRA: Record<string, string> = {
-  pontos: 'points', pts: 'points', rebotes: 'rebounds', reb: 'rebounds', assistencias: 'assists', ast: 'assists',
+  pontos: 'points', pts: 'points', rebotes: 'rebounds', reb: 'rebounds', rebs: 'rebounds',
+  assistencias: 'assists', ast: 'assists', asts: 'assists', assist: 'assists',
+  roubos: 'steals', bloqueios: 'blocks', bloq: 'blocks', tocos: 'blocks',
 };
 const METRICA_PT: Record<string, string> = {
   points: 'pontos', rebounds: 'rebotes', assists: 'assistências', threes: 'cestas de 3', steals: 'roubos de bola', blocks: 'tocos',
 };
+// Sem dado no coletor: só servem pra achar o preço. Na liquidação saem como
+// estatística indisponível.
+const SO_PRECO: Record<string, string> = {
+  turnovers: 'turnovers',
+  'tentativas de arremessos de 3 pontos': 'threesAttempted',
+  'tentativas de arremessos de 2 pontos': 'twosAttempted',
+  'arremessos de 2 pontos convertidos': 'twosMade',
+  'arremessos de campo convertidos': 'fieldGoalsMade',
+  'lances livres convertidos': 'freeThrowsMade',
+  'tentativas de lances livres': 'freeThrowsAttempted',
+};
 // Rótulo do canal -> métricas somadas. Combos ("pontos + rebotes + assistências",
 // "pontos, rebotes e assistências") são lidos pela lista de palavras.
 function metricas(label: string): string[] | null {
-  const l = label.replace(/^total de /, '').replace(/ do jogador$/, '').trim();
-  if (/^(?:3 pontos|cestas de 3(?: pontos)?|(?:arremessos|cestas) de 3(?: pontos)?(?: convertid[oa]s)?|3 ?pt(?:s)?(?: conseguidos| convertidos| marcados)?|triplos|bolas de 3)$/.test(l)) return ['threes'];
+  const l = label.replace(/^total de /, '').replace(/ do jogador$/, '').replace(/\./g, '').trim();
+  if (/^(?:pra|p\+r\+a)$/.test(l)) return ['points', 'rebounds', 'assists'];
+  if (/^(?:3 pontos|cestas de 3(?: pontos)?|(?:arremessos|cestas) de 3(?: pontos)?(?: convertid[oa]s)?|3 pontos (?:conseguidos|convertidos|marcados)|3 ?pt(?:s)?(?: conseguidos| convertidos| marcados)?|triplos|bolas de 3)$/.test(l)) return ['threes'];
   if (/^(?:roubos de bola|roubadas de bola|roubos|roubadas|steals)$/.test(l)) return ['steals'];
   if (/^(?:tocos|bloqueios|blocks|tocos do jogador)$/.test(l)) return ['blocks'];
-  const partes = l.split(/\s*(?:\+|,|\be\b)\s*/).filter(Boolean);
+  if (SO_PRECO[l]) return [SO_PRECO[l]];
+  // O hífen também soma: "Pts-Reb", "Reb.-Ast" (Betaro).
+  const partes = l.split(/\s*(?:\+|,|-|\be\b)\s*/).filter(Boolean);
   if (!partes.length || partes.some(p => !PALAVRA[p])) return null;
   const ms = partes.map(p => PALAVRA[p]);
   return new Set(ms).size === ms.length ? ms : null;
@@ -62,9 +78,34 @@ const SEL_PLUS = new RegExp(`^(.+?)\\s+(\\d+)\\+$`);
 // "Tristan Da Silva +1.5 - Cestas de 3": sinal de mais com linha quebrada = mais de.
 const SEL_SINAL = new RegExp(`^(.+?)\\s+\\+${NUM}$`);
 
+const COM_LINHA = '(?:mais|menos|acima|abaixo|over|under)\\s+(?:de\\s+)?\\d';
+const SIGLA_DO_TIME = new RegExp(`\\s+\\([a-z]{2,4}\\)(?=\\s+(?:[-–—]\\s|${COM_LINHA}))`, 'g');
+const NOME_REPETIDO = new RegExp(`^(.+?)\\s+[-–—]\\s+\\1(?=\\s+(?:[-–—]\\s+)?${COM_LINHA})`);
+const TOTAL_DO_TIME = new RegExp(`^((?:mais|menos) (?:de )?${NUM})\\s+[-–—]\\s+(.+?)\\s+(pontos totais|total de pontos|total(?: [12]o tempo)?)((?:\\s*\\([^)]*\\))?)$`);
+const METRICA_COLADA = new RegExp(`^(.+?)\\s+[-–—]\\s+((?:mais|menos) (?:de )?${NUM})\\s+([a-z0-9](?:(?!\\s[-–—]\\s).)*)$`);
+
+// Como a casa imprime no bilhete: "Moussa Diabate — Moussa Diabate (CHA) mais
+// 9,5 - Reb.-Ast" (nome repetido e sigla do time) e "LeBron James - Mais de 0,5
+// 3 pontos conseguidos" (a estatística colada na linha).
+function formaDoBilhete(text: string, teams: Teams): string {
+  const t = text
+    // O nome do mercado na casa: "Pontos Mais de/Menos de", "Pontos - Rebotes- Assistências".
+    .replace(/\s+mais de\/menos de\b/, '')
+    .replace(/\bpontos\s*-\s*rebotes\s*-\s*assistencias\b/, 'pts-reb-ast')
+    // "Mais de 108,5 - 1º tempo - total": o tempo na frente do rótulo.
+    .replace(/(\s[-–—]\s+)([12]o tempo)\s+[-–—]\s+(.+)$/, '$1$3 $2')
+    .replace(SIGLA_DO_TIME, '').replace(NOME_REPETIDO, '$1');
+  // "Menos de 116,5 - Denver Nuggets Pontos Totais" (Betaro e Br365).
+  const total = TOTAL_DO_TIME.exec(t);
+  if (total && teamPick(total[3], teams)) return `${total[3]} ${total[1]} - ${total[4]}${total[5]}`;
+  const colada = METRICA_COLADA.exec(t);
+  // Time não: "Atlanta Hawks - Mais de 3 pontos" pode ser a margem de vitória.
+  return colada && !teamPick(colada[1], teams) ? `${colada[1]} ${colada[2]} - ${colada[4]}` : t;
+}
+
 function perna(original: string, teams: Teams): Condition | null {
   // "Franz Wagner · Mais de 4,5 (Assistências)" -> "franz wagner mais de 4,5 - assistencias"
-  const text = original.replace(/^(.+?)\s+·\s+((?:mais|menos) de [\d.,]+)\s+\((.+)\)$/, '$1 $2 - $3')
+  const text = formaDoBilhete(original, teams).replace(/^(.+?)\s+·\s+((?:mais|menos) de [\d.,]+)\s+\((.+)\)$/, '$1 $2 - $3')
     // "Portland x New Orleans: Moneyline - Portland": prefixo do confronto.
     .replace(/^[^:]+?\sx\s[^:]+?:\s+/, '')
     .replace(/\(incl\.? prorrogacao\)/g, '(incluindo prorrogacao)')
@@ -84,11 +125,14 @@ function perna(original: string, teams: Teams): Condition | null {
   if (/^(?:[12]o tempo|primeiro tempo|segundo tempo)$/.test(label) && partes.length >= 3) {
     selection = partes.slice(0, -2).join(' - '); label = `${partes[partes.length - 2]} ${label}`;
   }
+  // "Pontos (incluindo Prorrogação) - Coby White mais 21,5": mercado na frente.
+  const naFrente = partes.length === 2 && SEL_LINHA.exec(label)?.[1] ? limpa(selection) : null;
+  if (naFrente && metricas(naFrente.text)) [selection, label] = [label, selection];
   const lim = limpa(label); if (!lim) return null;
   const { scope, comProrrogacao } = lim; label = lim.text;
   selection = selection.trim();
 
-  if (/^(?:vencedor|vencedor da partida|vencedor do encontro|moneyline|money line|ml|resultado final|resultado|1x2)$/.test(label)) {
+  if (/^(?:vencedor|vencedor da partida|vencedor do encontro|vitoria|para vencer|moneyline|money line|ml|resultado final|resultado|1x2)$/.test(label)) {
     if (/^(?:empate|x)$/.test(selection)) return scope === 'FULL_GAME' ? { normalizedMarket: 'BB_RESULTADO_1X2', scope: 'REGULATION', pick: 'DRAW' } : { normalizedMarket: 'BB_RESULTADO_1X2', scope, pick: 'DRAW' };
     const side = teamPick(selection, teams); if (!side) return null;
     if (scope !== 'FULL_GAME') return { normalizedMarket: 'BB_RESULTADO_1X2', scope, pick: side };
@@ -97,6 +141,11 @@ function perna(original: string, teams: Teams): Condition | null {
       ? { normalizedMarket: 'BB_RESULTADO_1X2', scope: 'REGULATION', pick: side }
       : { normalizedMarket: 'BB_VENCEDOR', scope, side };
   }
+  // Empate devolve = handicap 0.
+  if (/^empate (?:anula|devolve)(?: a)?(?: aposta)?$/.test(label)) {
+    const side = teamPick(selection, teams);
+    return side ? { normalizedMarket: 'BB_HANDICAP', scope, side, line: 0 } : null;
+  }
   if (/^handicap(?: de pontos)?$/.test(label)) {
     const m = new RegExp(`^(.+?)\\s*\\(?([+-]?)${NUM}\\)?$`).exec(selection);
     if (!m) return null;
@@ -104,7 +153,7 @@ function perna(original: string, teams: Teams): Condition | null {
     if (!side || !linhaOk(Math.abs(line))) return null;
     return { normalizedMarket: 'BB_HANDICAP', scope, side, line };
   }
-  if (/^duplo[- ]duplo$/.test(label)) {
+  if (/^(?:para fazer um )?duplo[- ]duplo$/.test(label)) {
     const sim = /^(.+?)(?:\s+(sim|nao))?$/.exec(selection)!;
     if (teamPick(sim[1], teams)) return null;
     return scope === 'FULL_GAME' ? { normalizedMarket: 'BB_DUPLO_DUPLO', scope, participant: sim[1], expected: sim[2] !== 'nao' } : null;

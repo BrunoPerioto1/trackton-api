@@ -12,6 +12,13 @@ const cond = (market: string) => {
 };
 
 describe('formatos das casas', () => {
+  it('time com palavra em "U" ou "O" não vira under/over', () => {
+    for (const home of ['Manchester United', 'Real Oviedo'])
+      expect(parseMarket(`${home} menos de 2,5 - Total de gols do time`, { home, away: 'RB Leipzig' })).toMatchObject({
+        ok: true, conditions: [{ normalizedMarket: 'TIME_TOTAL_GOLS', side: 'HOME', operator: 'UNDER', line: 2.5 }],
+      });
+  });
+
   it.each([
     ['Total - Mais de 2,5', 'Mais de 2.5 - Total de gols'],
     ['Total - Menos de 4,5', 'Menos de 4.5 - Total de gols'],
@@ -23,6 +30,15 @@ describe('formatos das casas', () => {
     ['Norwich 2 x 1 Wrexham - Placar correto', '2-1 - Resultado correto'],
     ['Wrexham 2 x 1 Norwich - Placar correto', '1-2 - Resultado correto'],
     ['1x2 - Wrexham', 'Wrexham - Resultado final'],
+    ['Wrexham - Para vencer', 'Wrexham - Resultado final'],
+    // Super odds da 99play, 19/12/2026.
+    ['1:1 - Resultado Correto', '1-1 - Resultado correto'],
+    ['Mais de 0.5 - Chutes a Gol - Nicolas Paz Martinez ( COM)', 'Nicolas Paz Martinez mais de 0.5 - Chutes a gol'],
+    ['Mais de 2.5 - Jogador - Georges Mikautadze (VIL) Total de Chutes', 'Georges Mikautadze mais de 2.5 - Chutes'],
+    ['Qualq. Altura - Marcador - Goncalo Ramos (MIL)', 'Goncalo Ramos - Marcar a qualquer momento'],
+    ['Goncalo Ramos (MIL) - Marcar a qualquer momento', 'Goncalo Ramos - Marcar a qualquer momento'],
+    ['Mais de 0.5 - Jogador marcar ou dar assistência Francesco Camarda', 'Francesco Camarda - Gol ou assistência'],
+    ['Menos de 5.5 - Norwich - Total de escanteios', 'Norwich menos de 5.5 - Total de escanteios'],
     ['Resultado Final - Norwich / Ambos Marcam - Não', 'Norwich - Resultado final / Não - Ambas marcam'],
     ['Norwich x Wrexham: Ambas as equipes marcam - sim', 'Sim - Ambas marcam'],
     ['Wrexham mais de 0,5 - Total de gols do time', 'Wrexham mais de 0.5 - Total de gols'],

@@ -221,10 +221,78 @@ describe('checkBetValue', () => {
     expect(valueMessage(aposta(), r, null)).toContain('só tem a linha 25,5');
   });
 
+  it('mercado com 100 caracteres justos não é tip cortada', () => {
+    const market =
+      'Walker Kessler (UTA) mais 25,5 - Pontos - Rebotes- Assistências (incluindo Prorrogação)';
+    const game = 'Minnesota Timberwolves x LA Lakers';
+    const cheio = market.padEnd(100);
+    expect(justa({ game, sport: 'Basquete', market: cheio }, nba)).toBeCloseTo(
+      justa({ game, sport: 'Basquete', market }, nba),
+      10,
+    );
+  });
+
   it('apelido acha o jogo, mas não troca um time por outro parecido', () => {
     expect(checa({ game: 'West Brom x Sheffield Utd' }).ok).toBe(true);
     expect(checa({ game: 'West Brom x Sheffield Wednesday' })).toMatchObject({
       reason: 'JOGO',
+    });
+  });
+
+  describe('placar exato', () => {
+    const placares = (max_risk: number) => {
+      const e = especial(1, 'Correct Score', [
+        ['Cremonese 1, Lazio 1', 2.8],
+        ['Cremonese 2, Lazio 1', 3.5],
+        ['Cremonese 1, Lazio 2', 2.6],
+      ]);
+      e.special_markets!.num_0[0].max_risk = max_risk;
+      return e;
+    };
+    const lista = removeMargin([2.8, 3.5, 2.6])!;
+    const board = (...extra: PinnacleEvent[]) =>
+      groupMatches([...eventos, ...extra]);
+
+    it('segue a ordem dos times no print', () => {
+      const b = board(placares(750));
+      const market = '2:1 - Resultado Correto';
+      expect(justa({ market }, b)).toBeCloseTo(lista[1], 10);
+      expect(justa({ market, game: 'Lazio x Cremonese' }, b)).toBeCloseTo(
+        lista[2],
+        10,
+      );
+    });
+
+    it('1-1 prefere "ambas marcam e menos de 2,5"', () => {
+      const par: [string, number][] = [
+        ['Yes & Over 2.5', 2.2],
+        ['Yes & Under 2.5', 7],
+        ['No & Over 2.5', 6],
+        ['No & Under 2.5', 2.5],
+      ];
+      const b = board(
+        placares(750),
+        especial(1, 'Both Teams To Score and Total Goals', par),
+      );
+      expect(justa({ market: '1:1 - Resultado Correto' }, b)).toBeCloseTo(
+        removeMargin(par.map(([, o]) => o))![1],
+        10,
+      );
+    });
+
+    it('lista solta, de liga pequena, não vira justa', () => {
+      const bet = aposta({ market: '2:1 - Resultado Correto' });
+      expect(checkBetValue(bet, board(placares(100)), agora)).toMatchObject({
+        ok: false,
+        reason: 'SEM_PRECO',
+      });
+    });
+
+    it('EV dentro do erro sai como no limite', () => {
+      const odd = 1.05 / lista[1];
+      const bet = aposta({ market: '2:1 - Resultado Correto', odd });
+      const r = checkBetValue(bet, board(placares(750)), agora);
+      expect(valueMessage(bet, r, 1000)).toContain('🟡 No limite');
     });
   });
 

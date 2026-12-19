@@ -5,10 +5,6 @@ import type { SharpOddsFailure } from './pinnodds.client';
 // Acima disso quase sempre é print lido errado ou odd que a casa vai corrigir.
 const SUSPICIOUS_EV = 0.15;
 
-// Quanto o consenso de outras casas costuma errar contra a Pinnacle (p90). EV
-// menor que isso pode ser só erro da referência.
-export const CONSENSUS_ERROR = 0.04;
-
 const br = (value: number, digits = 2) =>
   value.toFixed(digits).replace('.', ',');
 
@@ -64,12 +60,12 @@ export function valueMessage(
   const read = `🆚 ${bet.game}\n📌 ${bet.market}\n🏷 ${br(bet.odd)}`;
   if (!result.ok) return `🤷 Sem cálculo\n\n${read}\n\n${failureText(result)}`;
 
-  const { matches, value, canPush, quotes } = result;
+  const { matches, value, canPush, quotes, margin = 0 } = result;
   const ev = `EV ${value.ev < 0 ? '-' : '+'}${br(Math.abs(value.ev) * 100, 1)}%`;
   const lines = [
     value.ev <= 0
       ? `❌ Não vale · ${ev}`
-      : quotes && value.ev < CONSENSUS_ERROR
+      : value.ev < margin
         ? `🟡 No limite · ${ev}`
         : `✅ Vale · ${ev}`,
     '',
@@ -94,6 +90,11 @@ export function valueMessage(
     lines.push(
       '',
       `ℹ️ A Pinnacle não tem essa linha: a justa saiu de ${quotes} preços de outras casas e pode errar uns 4%.`,
+    );
+  else if (margin)
+    lines.push(
+      '',
+      `ℹ️ Placar exato tem muitas opções: a justa pode errar uns ${br(margin * 100, 0)}%.`,
     );
   if (canPush)
     lines.push(

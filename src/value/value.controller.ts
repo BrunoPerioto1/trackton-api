@@ -16,11 +16,7 @@ import {
 } from '@nestjs/swagger';
 import { AdminGuard } from '../common/guards/admin.guard';
 import { SharpOddsError } from './pinnodds.client';
-import {
-  CONSENSUS_ERROR,
-  failureText,
-  sourceFailureText,
-} from './value-message.util';
+import { failureText, sourceFailureText } from './value-message.util';
 import { CheckValueDto, ValueResultDto } from './value.dto';
 import { ValueService } from './value.service';
 
@@ -64,7 +60,7 @@ export class ValueController {
         startsAt: new Date(m.starts).toISOString(),
       })),
       quotes: result.quotes ?? null,
-      marginOfError: result.quotes ? CONSENSUS_ERROR : 0,
+      marginOfError: result.margin ?? 0,
       canPush: result.canPush,
     };
   }

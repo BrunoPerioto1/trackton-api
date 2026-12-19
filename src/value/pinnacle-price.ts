@@ -44,7 +44,10 @@ export interface PinnacleEvent {
   periods: Periods;
   /** "Aday Mara Total Points", "Both Teams To Score?", "Double Chance"… */
   special?: string;
-  special_markets?: Record<string, { prices: NamedPrice[] }[]>;
+  special_markets?: Record<
+    string,
+    { prices: NamedPrice[]; max_risk?: number | null }[]
+  >;
 }
 
 /** Um jogo com tudo que a Pinnacle precifica nele. */
@@ -134,8 +137,13 @@ export function fairProbability(
     case 'AF_VENCEDOR':
     case 'SETS_VENCEDOR':
       return c.side ? twoWay(period, c.side) : null;
-    case 'HANDICAP':
     case 'BB_HANDICAP':
+      // Handicap 0 é o vencedor com o empate devolvido.
+      return (
+        spread(period, c) ??
+        (c.side && c.line === 0 ? twoWay(period, c.side) : null)
+      );
+    case 'HANDICAP':
     case 'AF_HANDICAP':
     case 'SETS_HANDICAP':
       return spread(period, c);
@@ -158,6 +166,10 @@ export function fairProbability(
       return teamTotal(period, c);
     case 'TIME_TOTAL_ESCANTEIOS':
       return teamTotal(corners, c);
+    case 'RESULTADO_CORRETO':
+      return c.scope === 'REGULATION' && !hockey
+        ? correctScore(match, c)
+        : null;
     case 'AMBAS_MARCAM':
       return c.expected === undefined
         ? null
@@ -262,6 +274,8 @@ export const playerKey = (name: string) =>
   name
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    // "Moussa Diabate (CHA)": a sigla do time não é do nome.
+    .replace(/\s*\([A-Za-z]{2,4}\)\s*$/, '')
     .toLowerCase()
     .replace(/['’.]/g, '')
     .replace(/[^a-z0-9]+/g, ' ')
@@ -304,6 +318,33 @@ function named(match: PinnacleMatch, title: string, outcome: string) {
   const index = prices?.findIndex((p) => p.name === outcome) ?? -1;
   if (!prices || index < 0) return null;
   return removeMargin(prices.map((p) => p.price))?.[index] ?? null;
+}
+
+// Quanto a justa do placar exato pode errar: em 24 jogos de liga com limite
+// (19/12/2026), a do 1-1 ficou até 7% longe da de "ambas marcam e menos de 2,5".
+export const CORRECT_SCORE_ERROR = 0.07;
+// Com limite de 100 a lista de placares é solta: a mesma conta errou até 33%.
+const MIN_SCORE_LIMIT = 101;
+
+/**
+ * 1-1 e 0-0 têm mercado igual com muito menos opções, e menos margem para
+ * tirar: "ambas marcam e menos de 2,5" e "ninguém marca". Os outros placares
+ * saem da lista completa.
+ */
+function correctScore(match: PinnacleMatch, c: Condition): number | null {
+  const { home, away } = c;
+  if (home === undefined || away === undefined) return null;
+  const same =
+    home === 1 && away === 1
+      ? named(match, 'Both Teams To Score and Total Goals', 'Yes & Under 2.5')
+      : home === 0 && away === 0
+        ? named(match, 'First Team To Score', 'Neither')
+        : null;
+  if (same !== null) return same;
+  const title = 'Correct Score';
+  const list = match.specials.get(title)?.special_markets?.num_0?.[0];
+  if ((list?.max_risk ?? 0) < MIN_SCORE_LIMIT) return null;
+  return named(match, title, `${match.home} ${home}, ${match.away} ${away}`);
 }
 
 // "Ambas marcam" do jogo vem no money_line (home = sim); a do 1º tempo e

@@ -73,6 +73,103 @@ describe('consensus', () => {
     );
   });
 
+  // "2+ Steals": só o lado de cima, e 2+ é mais de 1,5.
+  const marco = (key: string, price: number, extra = {}) => ({
+    key,
+    markets: [
+      {
+        key: 'player_steals',
+        line_type: 'milestone',
+        outcomes: [
+          {
+            name: 'To Record 2+ Steals',
+            description: 'Kris Dunn (LAC)',
+            price,
+            point: null as unknown as number,
+          },
+        ],
+        ...extra,
+      },
+    ],
+  });
+
+  it('linha sem os dois lados usa os preços "N+", com a margem estimada', () => {
+    const e = evento(
+      marco('draftkings', -300),
+      marco('fanduel', -280),
+      marco('betmgm', -320),
+    );
+    const r = consensus(e, 'player_steals', roubos);
+    expect(r).toMatchObject({ quotes: 3 });
+    expect(r?.probability).toBeCloseTo(0.75 * 0.93, 10);
+    // O lado de baixo e outra linha não saem daí.
+    expect(
+      consensus(e, 'player_steals', { ...roubos, operator: 'UNDER' }),
+    ).toBeNull();
+    expect(consensus(e, 'player_steals', { ...roubos, line: 2.5 })).toBeNull();
+  });
+
+  it('"N+" de azarão, repetido ou suspenso não vira justa', () => {
+    const de = (...b: ReturnType<typeof marco>[]) =>
+      consensus(evento(...b), 'player_steals', roubos);
+    expect(de(marco('draftkings', 200), marco('fanduel', 210))).toBeNull();
+    expect(de(marco('betrivers', -300), marco('unibet', -300))).toBeNull();
+    expect(
+      de(
+        marco('draftkings', -300),
+        marco('fanduel', -280, { suspended_at: '2026-12-19T00:00:00Z' }),
+      ),
+    ).toBeNull();
+  });
+
+  it('duplo-duplo: sim contra não, sem linha', () => {
+    const dd = (key: string, sim: number, nao: number | null) => ({
+      key,
+      markets: [
+        {
+          key: 'player_double_double',
+          outcomes: [
+            { name: 'Yes', price: sim },
+            ...(nao === null ? [] : [{ name: 'No', price: nao }]),
+          ].map((o) => ({
+            ...o,
+            description: 'Kris Dunn',
+            point: null as unknown as number,
+          })),
+        },
+      ],
+    });
+    const e = evento(
+      dd('hardrock', 190, -260),
+      dd('kalshi', 233, -257),
+      dd('draftkings', 186, null),
+    );
+    const c = le('Kris Dunn - Para fazer um Duplo Duplo');
+    const market = proplineMarket(c)!;
+    const r = consensus(e, market, c);
+    const [a, b] = [
+      removeMargin([2.9, 1 + 100 / 260])![0],
+      removeMargin([3.33, 1 + 100 / 257])![0],
+    ];
+    expect(r?.quotes).toBe(2);
+    expect(r?.probability).toBeCloseTo((a + b) / 2, 10);
+    const nao = consensus(e, market, { ...c, expected: false });
+    expect(nao?.probability).toBeCloseTo(1 - (a + b) / 2, 10);
+  });
+
+  it('dois lados com margem absurda ficam fora', () => {
+    const r = consensus(
+      evento(
+        casa('draftkings', 120, -150),
+        casa('fanduel', 130, -160),
+        casa('prophetx', -130, -530),
+      ),
+      'player_steals',
+      roubos,
+    );
+    expect(r?.quotes).toBe(2);
+  });
+
   it('uma casa só não basta', () => {
     const um = evento(casa('draftkings', 120, -150));
     expect(consensus(um, 'player_steals', roubos)).toBeNull();

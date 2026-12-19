@@ -74,7 +74,7 @@ export function splitLabel(text: string): { selection: string; label: string } {
   return parts.length === 2 ? { selection: parts[0], label: parts[1] } : { selection: text, label: '' };
 }
 export const labels = {
-  result: /^(resultado final|resultado da partida|resultado do jogo|resultado|vencedor(?: do encontro| da partida)?|vitoria|1\s?x\s?2|ml|money ?line|match winner)$/,
+  result: /^(resultado final|resultado da partida|resultado do jogo|resultado|vencedor(?: do encontro| da partida)?|vitoria|para vencer|1\s?x\s?2|ml|money ?line|match winner)$/,
   // "total" sozinho: "Mais de 0.5 - Total 1ºT". A trava de linha até 9.5 em
   // parseScoreMarket segura o total de pontos de outro esporte.
   goals: /^(total de gols(?: acima\/abaixo)?|total gols|gols|total|total de gols mais\/menos)$/,
@@ -159,7 +159,8 @@ export function parseScoreMarket(text: string, teams: Teams): Condition | null {
   if (labels.goals.test(label) || (!label && /\bgols?$/.test(sel))) {
     let line = lineSelection(sel), side: Side | null = null;
     if (!line) {
-      const m = /^(.+?)\s+((?:mais|menos|over|under|acima|abaixo|o|u)\s*.*)$/.exec(sel);
+      // O número logo depois: sem ele o "u" de under casava com Manchester United.
+      const m = /^(.+?)\s+((?:mais|menos|over|under|acima|abaixo|o|u)\s*(?:de\s*)?\(?\d.*)$/.exec(sel);
       if (m) { side = teamPick(m[1], teams); if (side) line = lineSelection(m[2]); }
     }
     if (line && line.line! <= 9.5) return c(side ? 'TIME_TOTAL_GOLS' : scope === 'FIRST_HALF' ? 'TOTAL_GOLS_HT' : 'TOTAL_GOLS', { ...line, ...(side ? { side } : {}) });

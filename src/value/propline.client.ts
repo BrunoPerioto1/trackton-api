@@ -7,6 +7,16 @@ const BASE_URL = 'https://api.prop-line.com/v1/sports/basketball_nba';
 const TIMEOUT_MS = 15_000;
 // Uma casa só não é consenso: a margem dela sai, o erro dela fica.
 const MIN_QUOTES = 2;
+// Acima disso (soma das probabilidades) é oferta parada de bolsa, não preço: a
+// ProphetX passa de 1,4 nas linhas sem negócio, contra 1,07 das casas.
+const MAX_OVERROUND = 1.12;
+// "8+ rebotes" só tem um lado, então a margem não sai pela conta de sempre. Nas
+// linhas que também tinham os dois lados (698 em 4 jogos, 19/12/2026), a justa
+// foi 0,93 do preço bruto, igual em todas as estatísticas. Calibrado em dois
+// jogos e medido nos outros dois: sem viés, erro de 1,2% na mediana e 3,2% no
+// p90. Abaixo de 50% a margem do azarão dispara e o fator deixa de valer.
+const ONE_SIDED_FACTOR = 0.93;
+const ONE_SIDED_RANGE = [0.5, 0.95] as const;
 // Fantasy paga por bilhete, não por odd: o preço é fictício ou de multiplicador.
 const FANTASY = new Set([
   'prizepicks',
@@ -31,6 +41,14 @@ const MARKETS: Record<string, string> = {
   'assists+points': 'player_points_assists',
   'assists+rebounds': 'player_rebounds_assists',
   'assists+points+rebounds': 'player_points_rebounds_assists',
+  'blocks+steals': 'player_blocks_steals',
+  turnovers: 'player_turnovers',
+  threesAttempted: 'player_threes_attempted',
+  twosAttempted: 'player_twos_attempted',
+  twosMade: 'player_twos_made',
+  fieldGoalsMade: 'player_field_goals_made',
+  freeThrowsMade: 'player_free_throws_made',
+  freeThrowsAttempted: 'player_free_throws_attempted',
 };
 
 interface ProplineEvent {
@@ -44,6 +62,8 @@ interface ProplineEvent {
       key: string;
       /** Preenchido em mercado de quarto ou tempo. */
       period?: string | null;
+      /** "milestone" = "8+ Rebounds", só o lado de cima. */
+      line_type?: string | null;
       suspended_at?: string | null;
       outcomes: {
         name: string;
@@ -106,19 +126,25 @@ export class ProplineClient {
 }
 
 export function proplineMarket(c: Condition): string | null {
-  if (c.normalizedMarket !== 'BB_JOGADOR' || c.scope !== 'FULL_GAME')
-    return null;
+  if (c.scope !== 'FULL_GAME') return null;
+  if (c.normalizedMarket === 'BB_DUPLO_DUPLO') return 'player_double_double';
+  if (c.normalizedMarket !== 'BB_JOGADOR') return null;
   return MARKETS[(c.metric ?? '').split('+').sort().join('+')] ?? null;
 }
 
-/** Mediana das probabilidades sem margem, só de quem tem os dois lados. */
+/**
+ * Mediana das probabilidades sem margem, de quem tem os dois lados. Na linha
+ * baixa, a preferida dos boosts, quase ninguém tem: aí valem os preços "8+".
+ */
 export function consensus(
   event: ProplineEvent,
   market: string,
   c: Condition,
 ): Consensus | null {
   const line = normalizedLine(c);
-  if (!line || !c.participant) return null;
+  // Duplo-duplo é sim ou não, sem linha.
+  const yes = line ? line.over : c.expected;
+  if (yes === undefined || !c.participant) return null;
   const wanted = playerKey(c.participant);
   // Casas do mesmo grupo repetem o preço: par igual conta uma vez só.
   const quotes = new Map<string, number>();
@@ -129,23 +155,54 @@ export function consensus(
       .flatMap((m) => m.outcomes)
       .filter(
         (o) =>
-          o.point === line.points && playerKey(o.description ?? '') === wanted,
+          (o.point ?? undefined) === line?.points &&
+          playerKey(o.description ?? '') === wanted,
       );
-    const over = outcomes.find((o) => o.name === 'Over');
-    const under = outcomes.find((o) => o.name === 'Under');
+    const over = outcomes.find((o) => o.name === (line ? 'Over' : 'Yes'));
+    const under = outcomes.find((o) => o.name === (line ? 'Under' : 'No'));
     if (!over || !under) continue;
-    const fair = removeMargin([decimal(over.price), decimal(under.price)]);
-    if (fair)
-      quotes.set(`${over.price}/${under.price}`, fair[line.over ? 0 : 1]);
+    const odds = [decimal(over.price), decimal(under.price)];
+    if (1 / odds[0] + 1 / odds[1] > MAX_OVERROUND) continue;
+    const fair = removeMargin(odds);
+    if (fair) quotes.set(`${over.price}/${under.price}`, fair[yes ? 0 : 1]);
   }
-  if (quotes.size < MIN_QUOTES) return null;
-  const sorted = [...quotes.values()].sort((a, b) => a - b);
+  if (quotes.size < MIN_QUOTES)
+    return line?.over ? oneSided(event, market, wanted, line.points) : null;
+  return { probability: median(quotes.values()), quotes: quotes.size };
+}
+
+function oneSided(
+  event: ProplineEvent,
+  market: string,
+  wanted: string,
+  points: number,
+): Consensus | null {
+  const prices = new Set<number>();
+  for (const book of event.bookmakers ?? []) {
+    if (FANTASY.has(book.key)) continue;
+    for (const m of book.markets) {
+      if (m.key !== market || m.line_type !== 'milestone') continue;
+      if (m.period || m.suspended_at) continue;
+      // "10+ Rebounds", "To Record 10+ Rebounds": 10+ é mais de 9,5.
+      const o = m.outcomes.find(
+        (o) =>
+          Number(/(\d+)\+/.exec(o.name)?.[1]) - 0.5 === points &&
+          playerKey(o.description ?? '') === wanted,
+      );
+      if (o) prices.add(o.price);
+    }
+  }
+  if (prices.size < MIN_QUOTES) return null;
+  const raw = median([...prices].map((p) => 1 / decimal(p)));
+  const [min, max] = ONE_SIDED_RANGE;
+  if (raw < min || raw > max) return null;
+  return { probability: raw * ONE_SIDED_FACTOR, quotes: prices.size };
+}
+
+function median(values: Iterable<number>): number {
+  const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
-  return {
-    probability:
-      sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2,
-    quotes: sorted.length,
-  };
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 // Odd americana: +150 paga 1,5 por 1; -150 paga 1 por 1,5.

@@ -7,6 +7,7 @@ import type { Condition, Teams } from '../settlement/settlement.types';
 import { findMatches, type FoundMatch } from './find-match';
 import { evaluateValue, type Value } from './odds-math';
 import {
+  CORRECT_SCORE_ERROR,
   fairCombo,
   fairProbability,
   parlayProbability,
@@ -34,6 +35,8 @@ export type BetValue =
       canPush: boolean;
       /** Sem a Pinnacle: de quantos preços de outras casas saiu a justa. */
       quotes?: number;
+      /** EV positivo abaixo disso pode ser só erro da referência. */
+      margin?: number;
     }
   | {
       ok: false;
@@ -99,6 +102,9 @@ export function checkBetValue(
     legs.push(probability);
   }
 
+  const exactScore = perGame.some((conditions) =>
+    conditions?.some((c) => c.normalizedMarket === 'RESULTADO_CORRETO'),
+  );
   const value = evaluateValue(bet.odd, parlayProbability(legs) ?? 0);
   if (!value) return { ok: false, reason: 'SEM_PRECO' };
   return {
@@ -106,8 +112,12 @@ export function checkBetValue(
     matches: games.map((g) => g.match),
     value,
     canPush: perGame.some((conditions) => conditions?.some(canPush)),
+    margin: exactScore ? CORRECT_SCORE_ERROR : undefined,
   };
 }
+
+// Quanto o consenso de outras casas costuma errar contra a Pinnacle (p90).
+const CONSENSUS_ERROR = 0.04;
 
 /** O mesmo cálculo, com a probabilidade vinda do consenso de outras casas. */
 export function valueFromConsensus(
@@ -123,6 +133,7 @@ export function valueFromConsensus(
     value,
     canPush: canPush(missing.condition),
     quotes: consensus.quotes,
+    margin: CONSENSUS_ERROR,
   };
 }
 
@@ -135,22 +146,32 @@ const canPush = (c: Condition) =>
 /** Lê com os nomes da Pinnacle e, se não der, com os do próprio print. */
 function parse(
   market: string,
-  { match, printed }: FoundMatch,
+  { match, printed, inverted }: FoundMatch,
   sport: string,
 ): Condition[] | null {
+  // Texto com 100 caracteres justos é tip cortada pelo canal, e o leitor
+  // recusa. Print não é cortado: o espaço no fim tira a coincidência.
+  const text = `${market} `;
   const read = (teams: Teams) => {
-    if (isBasketball(sport)) return parseBasketball(market, teams);
+    if (isBasketball(sport)) return parseBasketball(text, teams);
     const other = outroEsporte(sport);
     return other
-      ? parseOutroEsporte(market, teams, other)
-      : parseMarket(market, teams);
+      ? parseOutroEsporte(text, teams, other)
+      : parseMarket(text, teams);
   };
   for (const teams of [{ home: match.home, away: match.away }, printed]) {
     const result = read(teams);
-    if (result.ok) return result.conditions;
+    if (result.ok)
+      return inverted ? result.conditions.map(flipScore) : result.conditions;
   }
   return null;
 }
+
+// "2-1" segue a ordem dos times no print, e não a da Pinnacle.
+const flipScore = (c: Condition): Condition =>
+  c.normalizedMarket === 'RESULTADO_CORRETO'
+    ? { ...c, home: c.away, away: c.home }
+    : c;
 
 const isSide = (value: unknown) => value === 'HOME' || value === 'AWAY';
 const namesTeam = (c: Condition) =>

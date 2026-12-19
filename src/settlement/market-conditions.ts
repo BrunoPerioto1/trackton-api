@@ -246,8 +246,25 @@ function jogador(original: string): string {
 const ESCOPO_TEMPO = '(?:[12]o tempo|primeiro tempo|segundo tempo)';
 const METRICA_TOTAL = '(?:gols|escanteios|cartoes|chutes a gol|chutes|faltas)';
 const LINHA = '(?:mais|menos) de \\d+(?:[.,]\\d+)?';
+// Bilhete da 99play: linha, rotulo e so' entao o jogador, com a sigla do time
+// ("Mais de 0.5 - Chutes a Gol - Nicolas Paz Martinez ( COM)").
+const SIGLA = '(?: \\(\\s*(?!ht|ft|dnb|ml|fem)[a-z]{2,4}\\s*\\))';
+const BILHETE: readonly (readonly [RegExp, string])[] = [
+  [new RegExp(`^(${LINHA}) - (chutes (?:a|ao|no) gol) - (.+?)${SIGLA}?$`), '$3 $1 - chutes a gol'],
+  [new RegExp(`^(${LINHA}) - jogador - (.+?)${SIGLA}?(?: -)? total de (chutes(?: (?:a|ao|no) gol)?)$`), '$2 $1 - $3'],
+  [new RegExp(`^qualq(?:uer|\\.)? (?:altura|momento) - marcador - (.+?)${SIGLA}?$`), '$1 - marcar a qualquer momento'],
+  [new RegExp(`^mais de 0[.,]5 - jogador marcar ou dar assistencia (.+?)${SIGLA}?$`), '$1 - gol ou assistencia'],
+  [new RegExp(`^(.+?)${SIGLA}(?= ${LINHA} - | - (?:marcar|gol ou|jogador))`), '$1'],
+];
+const TOTAL_DO_TIME = new RegExp(`^(${LINHA}) - (.+?) - (total de ${METRICA_TOTAL})$`);
+function formaDoBilhete(perna: string, teams: Teams): string {
+  const time = TOTAL_DO_TIME.exec(perna);
+  if (time && teamPick(time[2], teams)) return `${time[2]} ${time[1]} - ${time[3]}`;
+  const forma = BILHETE.find(([re]) => re.test(perna));
+  return forma ? perna.replace(forma[0], forma[1]) : perna;
+}
 function formatoDaPerna(perna: string, teams: Teams): string {
-  let p = perna.trim()
+  let p = formaDoBilhete(perna.trim(), teams)
     // Promocao da casa, nao muda o mercado: "Total de Faltas - Mais de 21,5 - Turbinada".
     .replace(/\s+-\s+(?:turbinada|super odds?|odd aumentada|aumentada|boost)$/, '')
     // Prefixo do confronto na perna da criar-aposta: "Bournemouth x Brighton: Total - mais de 2,5".

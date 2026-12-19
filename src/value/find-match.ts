@@ -14,6 +14,8 @@ export interface FoundMatch {
   match: PinnacleMatch;
   /** Os nomes do print, na ordem de mando da Pinnacle. */
   printed: Teams;
+  /** O print traz o visitante da Pinnacle na frente. */
+  inverted: boolean;
 }
 
 /** O jogo da Pinnacle de cada confronto do print, ou null quando há dúvida. */
@@ -35,7 +37,7 @@ export function findMatches(
     const match = found?.match
       ? matches.find((m) => String(m.event_id) === found.match!.externalId)
       : byNickname(confronto, matches);
-    return match ? { match, printed: orient(confronto, match) } : null;
+    return match ? { match, ...orient(confronto, match) } : null;
   });
 }
 
@@ -79,16 +81,19 @@ function byNickname(confronto: string, matches: readonly PinnacleMatch[]) {
   return found.length === 1 ? found[0] : undefined;
 }
 
-function orient(confronto: string, match: PinnacleMatch): Teams {
+function orient(
+  confronto: string,
+  match: PinnacleMatch,
+): Omit<FoundMatch, 'match'> {
   const near = (a: string, b: string) =>
     similarity(normalizeTeamName(a), normalizeTeamName(b)) +
     (sameTeam(a, b) ? 1 : 0);
   const options = splitCandidatos(confronto).flatMap((s) => [
-    { home: s.home, away: s.away },
-    { home: s.away, away: s.home },
+    { printed: { home: s.home, away: s.away }, inverted: false },
+    { printed: { home: s.away, away: s.home }, inverted: true },
   ]);
-  const score = (t: Teams) =>
-    near(t.home, match.home) + near(t.away, match.away);
+  const score = ({ printed }: { printed: Teams }) =>
+    near(printed.home, match.home) + near(printed.away, match.away);
   return options.reduce((a, b) => (score(b) > score(a) ? b : a));
 }
 

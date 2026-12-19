@@ -126,7 +126,7 @@ export class BetSlipParserService {
       // multi-imagem muda o texto, entao cachear junto do simples so derrubaria
       // o hit das duas variantes.
       prompt_cache_key:
-        (withHouse ? 'bet-image-extractor-house-v3' : 'bet-image-extractor-v3') +
+        (withHouse ? 'bet-image-extractor-house-v4' : 'bet-image-extractor-v4') +
         (images.length > 1 ? '-multi' : ''),
       prompt_cache_options: { mode: 'implicit', ttl: '30m' },
       input: [

@@ -250,7 +250,27 @@ export const FORMATOS_DE_MERCADO: readonly (readonly [string, string])[] = [
   ['resultado e total juntos', 'Flamengo e Mais de 2.5 - Resultado final e total de gols'],
 ];
 
+// O mesmo no basquete, no exemplo "Lakers x Celtics". Sem estes exemplos a IA
+// copiava a abreviação do bilhete ("Reb.-Ast", "Pts-Reb").
+export const FORMATOS_DE_BASQUETE: readonly (readonly [string, string])[] = [
+  ['vencedor', 'Lakers - Vencedor'],
+  ['handicap', 'Lakers -4.5 - Handicap'],
+  ['total de pontos do jogo', 'Mais de 220.5 - Total de pontos'],
+  ['pontos de um time', 'Lakers mais de 110.5 - Total de pontos do time'],
+  ['pontos de jogador (Pts)', 'LeBron James mais de 24.5 - Pontos'],
+  ['rebotes de jogador (Reb)', 'LeBron James mais de 7.5 - Rebotes'],
+  ['assistências de jogador (Ast)', 'LeBron James mais de 7.5 - Assistências'],
+  ['cestas de 3 de jogador (3PT, "3 pontos conseguidos")', 'LeBron James mais de 1.5 - Cestas de 3'],
+  ['Pts-Reb', 'LeBron James mais de 31.5 - Pontos + rebotes'],
+  ['Pts-Ast', 'LeBron James mais de 31.5 - Pontos + assistências'],
+  ['Reb-Ast', 'LeBron James mais de 14.5 - Rebotes + assistências'],
+  ['Pts-Reb-Ast (PRA)', 'LeBron James mais de 39.5 - Pontos + rebotes + assistências'],
+  ['duplo-duplo', 'LeBron James - Duplo-duplo'],
+];
+
 export const BET_EXTRACTION_RULES = `Evento contém somente o confronto/participantes; mercado contém seleção, jogador, linha e condição, preservando negações e conectivos.
 Escreva o mercado na forma canônica "Seleção - Rótulo", uma seleção por perna separada por " / ", expandindo abreviações: ML = vitória, o2.5/over 2.5/+2.5 = Mais de 2.5, u2.5/under 2.5 = Menos de 2.5, 3+ = Mais de 2.5, BTTS = Ambas marcam, cantos/esc = escanteios, HT = 1º tempo, FT = tempo normal, DC = dupla chance, DNB = empate anula, "vence a 0" = vencer sem sofrer gols. Use o nome do time como aparece no evento. Formas (exemplo em Flamengo x Palmeiras):
 ${FORMATOS_DE_MERCADO.map(([tipo, exemplo]) => `- ${tipo}: ${exemplo}`).join('\n')}
+No basquete (exemplo em Lakers x Celtics), com o nome do jogador uma vez só e sem a sigla do time entre parênteses:
+${FORMATOS_DE_BASQUETE.map(([tipo, exemplo]) => `- ${tipo}: ${exemplo}`).join('\n')}
 Mercado que não se encaixe em nenhuma forma: mantenha o texto original. Nunca mude linha, lado, período ou sentido (sim/não) ao reescrever. Ignore botões, títulos da tela e promoções em ambos. Esporte só pode ser inferido com contexto forte; participantes ambíguos devem retornar null. Em aposta múltipla de mais de um confronto não existe um jogo: o evento é o rótulo "Múltipla (N jogos)", com N = quantidade de confrontos, e cada seleção no mercado vem prefixada pelo seu confronto, separadas por " / " — "Real Madrid vs Osasuna - vitória / Barcelona vs Getafe - vitória". Vale igual quando o bilhete cita só um time por seleção, sem o adversário ("Liverpool, Arsenal e PSG vencem"): são três confrontos, o evento é "Múltipla (3 jogos)" e o mercado traz cada time como uma seleção — nunca retorne evento null nesse caso. Se todas as seleções forem do mesmo confronto, o evento é esse confronto normalmente. Se as seleções forem de esportes diferentes, esporte é "Vários". Não invente dados ausentes.`;

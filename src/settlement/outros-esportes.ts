@@ -33,12 +33,12 @@ const NOMES: Record<string, OutroEsporte> = {
 export const outroEsporte = (sport: string | null | undefined): OutroEsporte | null => NOMES[normalize(sport ?? '')] ?? null;
 
 const fail = (reason: 'MERCADO_NAO_RECONHECIDO' | 'MERCADO_TRUNCADO', detail: string): ParseResult => ({ ok: false, reason, detail });
-const PRORROGACAO = /\s*\((?:c\/ prorrog\.?|com prorrogacao|incl\.? prorrogacao|incluindo prorrogacao|inclui prorrogacao)\)|\s+incluindo prorrogacao\b/;
+const PRORROGACAO = /\s*\((?:c\/ prorrog\.?|com prorrogacao|incl\.? prorrogacao|incluindo prorrogacao(?: e disputa de penaltis)?|inclui prorrogacao)\)|\s+incluindo prorrogacao\b/;
 const ROTULO_GOLS = /^(?:total de gols|gols totais|total|gols)(?: do jogo| da partida| do time| da equipe)?$/;
 
 function gols(text: string, teams: Teams): Condition | null {
   const comProrrogacao = PRORROGACAO.test(text);
-  const partes = text.replace(PRORROGACAO, '').replace(/\s+/g, ' ').trim().split(/\s+[-–—]\s+/);
+  const partes = text.replace(PRORROGACAO, '').replace(/\s*\(mais\/menos\)/, '').replace(/\s+/g, ' ').trim().split(/\s+[-–—]\s+/);
   if (partes.length !== 2) return null;
   let [selection, label] = partes;
   // "Total de gols - Menos de 5,5" e "Sharks total de gols - Mais de 2,5": ordem invertida.
