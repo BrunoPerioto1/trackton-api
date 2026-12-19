@@ -32,7 +32,13 @@ export const sourceFailureText = (reason: SharpOddsFailure) =>
 
 /** Por que não deu para calcular, com o jogo ou a linha que faltou. */
 export function failureText(failure: Extract<BetValue, { ok: false }>): string {
-  const line = failure.otherLine;
+  const { otherLine: line, market } = failure;
+  if (market)
+    return (
+      'Não dá para calcular a justa: nesse mercado as casas só dão um lado. ' +
+      `Referência: as outras pagam ${br(market.median)} (mediana de ${market.quotes} preços), já com a margem delas. ` +
+      `A justa é maior que isso, então ${br(market.median)} ou menos não vale.`
+    );
   return [
     WHY[failure.reason],
     failure.game && `O que faltou: ${failure.game}.`,

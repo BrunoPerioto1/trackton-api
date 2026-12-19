@@ -253,13 +253,32 @@ const BILHETE: readonly (readonly [RegExp, string])[] = [
   [new RegExp(`^(${LINHA}) - (chutes (?:a|ao|no) gol) - (.+?)${SIGLA}?$`), '$3 $1 - chutes a gol'],
   [new RegExp(`^(${LINHA}) - jogador - (.+?)${SIGLA}?(?: -)? total de (chutes(?: (?:a|ao|no) gol)?)$`), '$2 $1 - $3'],
   [new RegExp(`^qualq(?:uer|\\.)? (?:altura|momento) - marcador - (.+?)${SIGLA}?$`), '$1 - marcar a qualquer momento'],
+  [new RegExp(`^(.+?)${SIGLA}? - qualq(?:uer|\\.)? (?:altura|momento) - marcador$`), '$1 - marcar a qualquer momento'],
   [new RegExp(`^mais de 0[.,]5 - jogador marcar ou dar assistencia (.+?)${SIGLA}?$`), '$1 - gol ou assistencia'],
   [new RegExp(`^(.+?)${SIGLA}(?= ${LINHA} - | - (?:marcar|gol ou|jogador))`), '$1'],
+];
+// A IA cola a linha depois do nome: "Matias Soulé - Mais de 0,5 para marcar ou
+// dar assistência", "AS Roma - Mais de 4,5 escanteios".
+const LINHA_DEPOIS_DO_NOME = new RegExp(`^(.+?)${SIGLA}? - (${LINHA})(?: -)? (.+)$`);
+const UM_LANCE: Record<string, string> = { gols: 'marcar a qualquer momento', gol: 'marcar a qualquer momento', assistencias: 'jogador assistencia', assistencia: 'jogador assistencia' };
+const ESTATISTICA: readonly (readonly [RegExp, string])[] = [
+  [/^(?:para )?(?:marcar ou dar assistencia|gols? ou assistencias?)$/, 'gol ou assistencia'],
+  [/^(?:total de )?(?:chutes|finalizacoes) (?:a|ao|no) gol$/, 'chutes a gol'],
+  [/^(?:total de )?(?:chutes|finalizacoes)$/, 'chutes'],
+  [/^(?:total de )?gols$/, 'total de gols'],
+  [/^(?:total de )?(escanteios|cartoes)$/, 'total de $1'],
+  [/^(assistencias|faltas cometidas|faltas sofridas|desarmes|defesas do goleiro)$/, '$1'],
 ];
 const TOTAL_DO_TIME = new RegExp(`^(${LINHA}) - (.+?) - (total de ${METRICA_TOTAL})$`);
 function formaDoBilhete(perna: string, teams: Teams): string {
   const time = TOTAL_DO_TIME.exec(perna);
   if (time && teamPick(time[2], teams)) return `${time[2]} ${time[1]} - ${time[3]}`;
+  const colada = LINHA_DEPOIS_DO_NOME.exec(perna);
+  const rotulo = colada && !isLabel(colada[1]) && ESTATISTICA.find(([re]) => re.test(colada[3]));
+  // Um gol ou uma assistência de jogador tem rótulo próprio.
+  const unico = colada && /^mais de 0[.,]5$/.test(colada[2]) && !teamPick(colada[1], teams) && UM_LANCE[colada[3]];
+  if (unico) return `${colada[1]} - ${unico}`;
+  if (rotulo) return `${colada[1]} ${colada[2]} - ${colada[3].replace(rotulo[0], rotulo[1])}`;
   const forma = BILHETE.find(([re]) => re.test(perna));
   return forma ? perna.replace(forma[0], forma[1]) : perna;
 }

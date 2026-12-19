@@ -1,6 +1,11 @@
 import { parseBasketball } from '../settlement/basketball';
 import { removeMargin } from './odds-math';
-import { consensus, ProplineClient, proplineMarket } from './propline.client';
+import {
+  consensus,
+  marketPrice,
+  ProplineClient,
+  proplineMarket,
+} from './propline.client';
 
 const jogo = {
   home: 'Los Angeles Clippers',
@@ -174,6 +179,50 @@ describe('consensus', () => {
     const um = evento(casa('draftkings', 120, -150));
     expect(consensus(um, 'player_steals', roubos)).toBeNull();
   });
+});
+
+it('futebol: mediana do "sim", um preço por casa, sem o "não"', () => {
+  const casas: [string, string, string | null, number, number?][] = [
+    ['bet99', '1+ Goals+Assists', 'Matias Soule', 105],
+    ['draftkings', '2+ Goals+Assists', 'Matias Soule', 850],
+    ['draftkings', '1+ Goals+Assists', 'Matias Soule', 140],
+    ['ballybet', 'Yes', 'Matías Soulé', 115],
+    ['ballybet', 'No', 'Matías Soulé', -300],
+    ['novig', '1+ Goals+Assists', 'Matías Soulé', 125],
+    ['novig', '1+ Goals+Assists', 'Matías Soulé', 365],
+    ['bovada', 'Matías Soulé (ROM)', '', -110],
+    ['underdog', 'Over', 'Matias Soule', 138, 0.5],
+    ['fanduel', 'Matias Soule', 'Outro Jogador', 100],
+  ];
+  const e = evento();
+  const bookmakers = [...new Set(casas.map(([k]) => k))].map((key) => ({
+    key,
+    markets: [
+      {
+        key: 'goal_or_assist',
+        outcomes: casas
+          .filter(([k]) => k === key)
+          .map(([, name, description, price, point]) => ({
+            name,
+            description,
+            price,
+            point: point ?? null,
+          })),
+      },
+    ],
+  }));
+  const c = {
+    normalizedMarket: 'JOGADOR_GOL_OU_ASSISTENCIA',
+    scope: 'REGULATION' as const,
+    participant: 'matias soule',
+    operator: 'OVER' as const,
+    line: 0.5,
+  };
+  const r = marketPrice({ ...e, bookmakers }, 'goal_or_assist', c);
+  expect(r).toEqual({ median: 2.15, quotes: 5 });
+  expect(
+    marketPrice({ ...e, bookmakers }, 'goal_or_assist', { ...c, line: 1.5 }),
+  ).toBeNull();
 });
 
 describe('ProplineClient', () => {

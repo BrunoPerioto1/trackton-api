@@ -22,7 +22,7 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // v11: hóquei e handebol (total de gols do jogo e do time) e vôlei (handicap,
 // vencedor e total de sets), que caíam todos em ESPORTE_FORA_ESCOPO.
 // v12: futebol americano (placar, quartos e props), tênis, e-sports e lutas.
-export const ENGINE_VERSION = '2026-12-19-formas-do-bilhete-v13';
+export const ENGINE_VERSION = '2026-12-19-linha-depois-do-nome-v14';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é

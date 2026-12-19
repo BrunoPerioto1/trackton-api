@@ -100,7 +100,11 @@ function formaDoBilhete(text: string, teams: Teams): string {
   if (total && teamPick(total[3], teams)) return `${total[3]} ${total[1]} - ${total[4]}${total[5]}`;
   const colada = METRICA_COLADA.exec(t);
   // Time não: "Atlanta Hawks - Mais de 3 pontos" pode ser a margem de vitória.
-  return colada && !teamPick(colada[1], teams) ? `${colada[1]} ${colada[2]} - ${colada[4]}` : t;
+  // Time só com "pontos totais" ou linha alta demais pra ser margem.
+  const time = colada && teamPick(colada[1], teams);
+  if (time && (/^(?:pontos totais|total de pontos)\b/.test(colada[4]) || (/^pontos\b/.test(colada[4]) && num(colada[3]) >= 40)))
+    return `${colada[1]} ${colada[2]} - ${colada[4]}`;
+  return colada && !time ? `${colada[1]} ${colada[2]} - ${colada[4]}` : t;
 }
 
 function perna(original: string, teams: Teams): Condition | null {

@@ -41,6 +41,7 @@ function monta({
     odds as unknown as PinnoddsClient,
     {
       playerConsensus: () => Promise.resolve(consenso),
+      soccerPlayerPrice: () => Promise.resolve(null),
     } as unknown as ProplineClient,
   );
   const service = new ValuePhotoService(

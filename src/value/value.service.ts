@@ -25,8 +25,9 @@ export class ValueService {
 
     const { condition, match } = result.missing;
     const consensus = await this.props.playerConsensus(condition, match);
-    return consensus
-      ? valueFromConsensus(bet.odd, result.missing, consensus)
-      : result;
+    if (consensus)
+      return valueFromConsensus(bet.odd, result.missing, consensus);
+    const market = await this.props.soccerPlayerPrice(condition, match);
+    return market ? { ...result, market } : result;
   }
 }

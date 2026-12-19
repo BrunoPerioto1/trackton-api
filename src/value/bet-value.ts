@@ -45,6 +45,8 @@ export type BetValue =
       game?: string;
       /** A linha que a Pinnacle tem pro jogador, quando não é a do print. */
       otherLine?: { points: number; over: number; under: number };
+      /** Sem justa possível: o que as outras casas pagam, com a margem. */
+      market?: { median: number; quotes: number };
       /** Aposta simples sem preço: o que procurar em outra fonte. */
       missing?: { condition: Condition; match: PinnacleMatch };
     };

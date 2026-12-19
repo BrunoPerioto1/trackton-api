@@ -43,6 +43,8 @@ describe('formas do bilhete', () => {
     // Cupom da Betaro e da Br365. Na lista, a Betaro troca o time por "1" ou "2".
     ['Menos de 116,5 - Toronto Raptors Pontos Totais (incluindo Prorrogação)', 'Toronto Raptors menos de 116.5 - Total de pontos'],
     ['Mais de 106,5 - 2 Pontos Totais (incluindo Prorrogação)', 'New York Knicks mais de 106.5 - Total de pontos'],
+    ['New York Knicks - Menos de 116,5 pontos totais', 'New York Knicks menos de 116.5 - Total de pontos'],
+    ['New York Knicks - Menos de 116,5 pontos', 'New York Knicks menos de 116.5 - Total de pontos'],
     ['Deni Avdija (POR) - Para fazer um Duplo Duplo (incluindo Prorrogação)', 'Deni Avdija - Duplo-duplo'],
     ['Coby White (CHA) mais 21,5 - Pontos Mais de/Menos de (incluindo Prorrogação)', 'Coby White mais de 21.5 - Pontos'],
     ['Pontos Mais de/Menos de (incluindo Prorrogação) - Coby White (CHA) mais 21,5', 'Coby White mais de 21.5 - Pontos'],

@@ -41,6 +41,7 @@ export interface PinnacleEvent {
   home: string;
   away: string;
   starts: string;
+  league_name?: string | null;
   periods: Periods;
   /** "Aday Mara Total Points", "Both Teams To Score?", "Double Chance"… */
   special?: string;
@@ -56,6 +57,7 @@ export interface PinnacleMatch {
   home: string;
   away: string;
   starts: string;
+  league?: string | null;
   periods: Periods;
   corners: Periods | null;
   specials: Map<string, PinnacleEvent>;
@@ -74,6 +76,7 @@ export function groupMatches(
       home,
       away,
       starts,
+      league: e.league_name,
       periods,
       corners: null,
       specials: new Map(),
