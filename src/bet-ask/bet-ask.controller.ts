@@ -13,7 +13,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { User } from '../common/decorators/user.decorator';
 import { ProGuard } from '../common/guards/pro.guard';
 import { BetAskService } from './bet-ask.service';
-import { CloseBetAskDto, CreateBetAskDto } from './dto/bet-ask.dto';
+import { BetNoticeDto, CloseBetAskDto, CreateBetAskDto } from './dto/bet-ask.dto';
 
 @ApiTags('Pergunta no celular')
 @Controller('bet-asks')
@@ -26,6 +26,13 @@ export class BetAskController {
   @ApiOperation({ summary: 'Pergunta no Telegram do usuário se é pra apostar (extensão)' })
   create(@Body() dto: CreateBetAskDto, @User('userId') userId: number) {
     return this.service.create(userId, dto);
+  }
+
+  @Post('notice')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Avisa no Telegram que a tip travou antes da pergunta (extensão)' })
+  notice(@Body() dto: BetNoticeDto, @User('userId') userId: number) {
+    return this.service.notice(userId, dto);
   }
 
   @Post(':id/poll')

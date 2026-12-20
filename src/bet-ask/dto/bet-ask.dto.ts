@@ -71,3 +71,16 @@ export class CloseBetAskDto {
   @MaxLength(200)
   reason?: string;
 }
+
+export class BetNoticeDto {
+  @ApiProperty()
+  @Type(() => Number)
+  @IsInt()
+  @IsPositive()
+  tipId!: number;
+
+  @ApiProperty({ description: 'Por que o computador não conseguiu perguntar' })
+  @IsString()
+  @MaxLength(200)
+  reason!: string;
+}

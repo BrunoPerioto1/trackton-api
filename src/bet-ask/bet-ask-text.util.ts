@@ -39,6 +39,20 @@ export function askText(a: AskData): string {
     .join('\n');
 }
 
+/** Quando o computador nem conseguiu perguntar: só aviso, sem botão. */
+export function noticeText(a: { house: string | null; game: string | null; market: string | null; reason: string }): string {
+  return [
+    `⛔ Não consegui apostar${a.house ? ` na ${a.house}` : ''}`,
+    '',
+    a.game && `🆚 ${a.game}`,
+    a.market && `📌 ${a.market}`,
+    `\n⚠️ ${a.reason}`,
+    '\nNada foi apostado. A tip continua pendente no bot do Trackton.',
+  ]
+    .filter((l) => typeof l === 'string')
+    .join('\n');
+}
+
 export function askKeyboard(id: number, kind: BetAskKind, stake: number) {
   const [yes, no] = kind === 'entrou' ? ['✅ Entrou, planilhar', '❌ Não entrou'] : [`✅ Sim, apostar R$ ${brl(stake)}`, '❌ Não'];
   return { inline_keyboard: [[{ text: yes, callback_data: `sim:${id}` }], [{ text: no, callback_data: `nao:${id}` }]] };

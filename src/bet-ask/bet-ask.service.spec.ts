@@ -188,4 +188,31 @@ describe('pergunta no celular', () => {
     expect(repo.rows[0].status).toBe('sim');
     expect(telegram.answerCbQuery).toHaveBeenCalledTimes(1);
   });
+
+  describe('aviso quando nem deu pra perguntar', () => {
+    it('manda o motivo, sem botão', async () => {
+      const { service, telegram } = montar();
+      expect(await service.notice(USER, { tipId: 5, reason: 'Entre na sua conta da casa.' })).toEqual({ sent: true });
+      const [chat, texto, extra] = telegram.sendMessage.mock.calls[0] as [number, string, unknown];
+      expect(chat).toBe(DONO);
+      expect(texto).toBe(
+        '⛔ Não consegui apostar na 99play\n\n🆚 Braga x Egnatia\n📌 Braga mais de 1,5 gols\n\n⚠️ Entre na sua conta da casa.\n\nNada foi apostado. A tip continua pendente no bot do Trackton.',
+      );
+      expect(extra).toBeUndefined();
+    });
+
+    it('não avisa tip já planilhada, sem Telegram vinculado ou sem bot', async () => {
+      for (const opcoes of [{ bet: {} }, { linked: false }, { comBot: false }]) {
+        const { service, telegram } = montar(opcoes);
+        expect(await service.notice(USER, { tipId: 5, reason: 'x' })).toEqual({ sent: false });
+        expect(telegram.sendMessage).not.toHaveBeenCalled();
+      }
+    });
+
+    it('Telegram recusou (sem /start): não é erro', async () => {
+      const { service, telegram } = montar();
+      telegram.sendMessage.mockRejectedValueOnce(new Error('403: Forbidden'));
+      expect(await service.notice(USER, { tipId: 5, reason: 'x' })).toEqual({ sent: false });
+    });
+  });
 });

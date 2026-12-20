@@ -14,8 +14,8 @@ import {
 } from '../telegram/utils/tip-extractors.util';
 import { TipsService } from '../tips/tips.service';
 import { ASK_BOT } from './ask-bot.provider';
-import { askKeyboard, askText, outcomeText } from './bet-ask-text.util';
-import type { CloseBetAskDto, CreateBetAskDto } from './dto/bet-ask.dto';
+import { askKeyboard, askText, noticeText, outcomeText } from './bet-ask-text.util';
+import type { BetNoticeDto, CloseBetAskDto, CreateBetAskDto } from './dto/bet-ask.dto';
 
 // O computador consulta a cada 5 s ('apostar') ou 15 s ('entrou'). Calado há
 // mais que isto, o Sim é recusado na hora em vez de ficar sem resposta.
@@ -90,6 +90,31 @@ export class BetAskService {
       this.logger.warn(`[BET_ASK] result=not_sent ask_id=${id} ${(err as Error).message}`);
       await this.asks.close(id, userId);
       return { id: null };
+    }
+  }
+
+  /**
+   * A tip abriu no computador mas travou antes da pergunta (deslogado, seleção
+   * fora do ar). Só avisa: quem limita quantos avisos saem por tip é a extensão.
+   */
+  async notice(userId: number, dto: BetNoticeDto): Promise<{ sent: boolean }> {
+    const user = this.bot && (await this.users.findById(userId as UserId));
+    if (!this.bot || !user?.telegramUserId) return { sent: false };
+    const delivery = await this.tips.findDelivery(dto.tipId, userId);
+    if (!delivery) throw new NotFoundException('Tip não encontrada.');
+    if (await this.bets.findBetByTip(dto.tipId, userId)) return { sent: false };
+    const body = noticeText({
+      house: extractHouseFromText(delivery.text),
+      game: extractGameFromText(delivery.text),
+      market: extractMarketFromText(delivery.text),
+      reason: dto.reason,
+    });
+    try {
+      await this.bot.telegram.sendMessage(Number(user.telegramUserId), body);
+      return { sent: true };
+    } catch (err) {
+      this.logger.warn(`[BET_ASK] result=notice_not_sent tip_id=${dto.tipId} ${(err as Error).message}`);
+      return { sent: false };
     }
   }
 
