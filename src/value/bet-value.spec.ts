@@ -148,7 +148,7 @@ describe('checkBetValue', () => {
     ['JOGO', { game: 'Santos x Bahia' }],
     [
       'COMBINADA',
-      { market: 'Lazio - Resultado final / Mais de 2.5 - Total de gols' },
+      { market: 'Lazio - Resultado final / Mais de 3.5 - Total de cartões' },
     ],
     ['SEM_PRECO', { market: 'Mais de 4.5 - Total de gols' }],
     ['MERCADO', { market: 'Primeiro lateral do jogo' }],
@@ -178,6 +178,89 @@ describe('checkBetValue', () => {
     expect(
       justa({ market: 'Lazio e não ambas marcam - Resultado e ambas marcam' }),
     ).toBeCloseTo(removeMargin(VENCE_E_AMBAS.map(([, o]) => o))![5], 10);
+  });
+
+  describe('combinada do mesmo jogo sem par pronto', () => {
+    // Odds reais de Celta x Atlético em 20/12/2026.
+    const celta = (max: number) =>
+      groupMatches([
+        jogo(20, 'Celta Vigo', 'Atletico Madrid', {
+          periods: {
+            num_0: {
+              status: 'open',
+              money_line: { home: 3.73, draw: 3.37, away: 2.14 },
+              totals: {
+                '2.5': { points: 2.5, over: 2.13, under: 1.787, max },
+                '3.5': { points: 3.5, over: 3.74, under: 1.293, max },
+              },
+            },
+          },
+        }),
+        jogo(21, 'Celta Vigo (Corners)', 'Atletico Madrid (Corners)', {
+          parent_id: 20,
+          periods: {
+            num_0: {
+              status: 'open',
+              totals: { '7.5': { points: 7.5, over: 1.487, under: 2.55 } },
+            },
+          },
+        }),
+      ]);
+    const vence = 'Atlético de Madrid - Resultado final';
+    const menos = 'Menos de 3.5 - Total de gols';
+    const bet = (market: string, odd = 4.2) =>
+      aposta({ game: 'Celta vs. Atlético de Madrid', market, odd });
+    const calcula = (market: string, odd?: number, max = 5000) =>
+      checkBetValue(bet(market, odd), celta(max), agora);
+    const tres = `${vence} / ${menos} / Mais de 7.5 - Total de escanteios`;
+
+    it('estima a justa das três pernas e mostra a faixa', () => {
+      const r = calcula(tres);
+      if (!r.ok) throw new Error(r.reason);
+      expect(r.estimated).toBe(true);
+      expect(r.margin).toBeCloseTo(0.085, 10);
+      // Multiplicar as pernas direto daria 4,48.
+      expect(r.value.fairOdd).toBeGreaterThan(4.6);
+      expect(r.value.fairOdd).toBeLessThan(4.75);
+      const texto = valueMessage(bet(tres), r, 10000);
+      expect(texto).toContain('❌ Não vale');
+      expect(texto).toContain('justa entre');
+    });
+
+    it('perto da justa é inconclusivo e não recomenda stake', () => {
+      for (const odd of [4.5, 4.9]) {
+        const texto = valueMessage(bet(tres, odd), calcula(tres, odd), 10000);
+        expect(texto).toContain('🟡 Inconclusivo');
+        expect(texto).not.toContain('🎯');
+      }
+      const vale = valueMessage(bet(tres, 5.3), calcula(tres, 5.3), 10000);
+      expect(vale).toContain('✅ Vale');
+      expect(vale).toContain('🎯');
+    });
+
+    it('seleção repetida na leitura conta uma vez', () => {
+      expect(calcula(`${vence} / ${tres}`)).toEqual(calcula(tres));
+    });
+
+    it('liga pequena tem margem maior e recusa linha alta', () => {
+      expect(calcula(`${vence} / ${menos}`, 4, 200)).toMatchObject({
+        margin: 0.085,
+      });
+      const mais = `${vence} / Mais de 3.5 - Total de gols`;
+      expect(calcula(mais, 4, 200)).toMatchObject({ reason: 'COMBINADA' });
+      expect(calcula(mais, 4).ok).toBe(true);
+    });
+
+    it.each([
+      [
+        'par em que o modelo erra muito',
+        'Empate - Resultado final / Mais de 2.5 - Total de gols',
+      ],
+      ['linha sem preço', `${vence} / Menos de 4.5 - Total de gols`],
+      ['seleções que se contradizem', `${vence} / Celta - Resultado final`],
+    ])('%s: não calcula', (_, market) => {
+      expect(calcula(market)).toMatchObject({ ok: false, reason: 'COMBINADA' });
+    });
   });
 
   it('múltipla multiplica as pernas e para na que não tem preço', () => {

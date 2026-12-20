@@ -1,5 +1,5 @@
 import type { BetToCheck, BetValue, ValueFailure } from './bet-value';
-import { kellyStake } from './odds-math';
+import { evaluateValue, kellyStake, type Value } from './odds-math';
 import type { SharpOddsFailure } from './pinnodds.client';
 
 // Acima disso quase sempre é print lido errado ou odd que a casa vai corrigir.
@@ -14,7 +14,7 @@ const WHY: Record<ValueFailure, string> = {
   JOGO: 'Não achei esse jogo na Pinnacle. Ele pode já ter começado ou não estar lá.',
   MERCADO: 'Não entendi o mercado desse print.',
   COMBINADA:
-    'A Pinnacle não tem essa combinação pronta, e multiplicar daria errado: no mesmo jogo, uma seleção depende da outra.',
+    'Ainda não calculo essa combinação. No mesmo jogo dá para juntar vencedor, dupla chance, gols (linha ,5), ambas marcam e total de escanteios, no futebol e no jogo inteiro.',
   SEM_PRECO:
     'A Pinnacle não tem esse mercado nessa linha exata, então não dá para comparar.',
 };
@@ -58,6 +58,9 @@ const when = (starts: string) =>
     minute: '2-digit',
   });
 
+const cautiousKelly = (odd: number, value: Value, margin: number) =>
+  evaluateValue(odd, 1 / (value.fairOdd * (1 + margin)))?.kelly ?? 0;
+
 export function valueMessage(
   bet: BetToCheck,
   result: BetValue,
@@ -66,20 +69,27 @@ export function valueMessage(
   const read = `🆚 ${bet.game}\n📌 ${bet.market}\n🏷 ${br(bet.odd)}`;
   if (!result.ok) return `🤷 Sem cálculo\n\n${read}\n\n${failureText(result)}`;
 
-  const { matches, value, canPush, quotes, margin = 0 } = result;
+  const { matches, canPush, quotes, margin = 0, estimated } = result;
+  // Na estimada a stake já sai com o erro descontado, e perto da justa não há veredito.
+  const value = estimated
+    ? { ...result.value, kelly: cautiousKelly(bet.odd, result.value, margin) }
+    : result.value;
+  const floor = estimated ? -margin : 0;
   const ev = `EV ${value.ev < 0 ? '-' : '+'}${br(Math.abs(value.ev) * 100, 1)}%`;
   const lines = [
-    value.ev <= 0
+    value.ev <= floor
       ? `❌ Não vale · ${ev}`
       : value.ev < margin
-        ? `🟡 No limite · ${ev}`
+        ? `🟡 ${estimated ? 'Inconclusivo' : 'No limite'} · ${ev}`
         : `✅ Vale · ${ev}`,
     '',
     ...matches.map((m) => `🆚 ${m.home} x ${m.away} · ${when(m.starts)}`),
     `📌 ${bet.market}`,
-    `🏷 ${br(bet.odd)} · justa ${br(value.fairOdd, 3)}`,
+    estimated
+      ? `🏷 ${br(bet.odd)} · justa entre ${br(value.fairOdd * (1 - margin))} e ${br(value.fairOdd * (1 + margin))}`
+      : `🏷 ${br(bet.odd)} · justa ${br(value.fairOdd, 3)}`,
   ];
-  if (value.ev > 0) {
+  if (value.kelly > 0) {
     const percent = `${br(value.kelly * 100)}% da banca (Kelly ¼)`;
     lines.push(
       bankroll
@@ -96,6 +106,11 @@ export function valueMessage(
     lines.push(
       '',
       `ℹ️ A Pinnacle não tem essa linha: a justa saiu de ${quotes} preços de outras casas e pode errar uns 4%.`,
+    );
+  else if (estimated)
+    lines.push(
+      '',
+      'ℹ️ A Pinnacle não vende essa combinação pronta: a justa foi estimada com o preço dela para cada seleção.',
     );
   else if (margin)
     lines.push(

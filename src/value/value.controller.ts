@@ -49,6 +49,7 @@ export class ValueController {
         matches: [],
         quotes: null,
         marginOfError: 0,
+        estimated: false,
         canPush: false,
       };
     return {
@@ -61,6 +62,7 @@ export class ValueController {
       })),
       quotes: result.quotes ?? null,
       marginOfError: result.margin ?? 0,
+      estimated: result.estimated ?? false,
       canPush: result.canPush,
     };
   }

@@ -78,6 +78,12 @@ export class ValueResultDto {
   marginOfError!: number;
 
   @ApiProperty({
+    description:
+      'Combinada do mesmo jogo sem preço pronto: a justa é uma estimativa',
+  })
+  estimated!: boolean;
+
+  @ApiProperty({
     description: 'A linha pode devolver a aposta: o EV real é um pouco menor',
   })
   canPush!: boolean;

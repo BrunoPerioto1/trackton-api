@@ -12,6 +12,8 @@ interface OverUnder {
   points: number;
   over: number;
   under: number;
+  /** Quanto a Pinnacle aceita nessa linha: alto é preço mais firme. */
+  max?: number | null;
 }
 export interface PinnaclePeriod {
   status?: string;

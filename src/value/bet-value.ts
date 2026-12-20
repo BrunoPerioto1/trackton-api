@@ -14,6 +14,7 @@ import {
   playerLine,
   type PinnacleMatch,
 } from './pinnacle-price';
+import { sameGameCombo } from './same-game';
 
 export interface BetToCheck {
   game: string;
@@ -37,6 +38,8 @@ export type BetValue =
       quotes?: number;
       /** EV positivo abaixo disso pode ser só erro da referência. */
       margin?: number;
+      /** Combinada do mesmo jogo sem preço pronto: a justa é estimada. */
+      estimated?: boolean;
     }
   | {
       ok: false;
@@ -82,14 +85,19 @@ export function checkBetValue(
   if (!perGame) return { ok: false, reason: 'MERCADO' };
 
   const hockey = outroEsporte(bet.sport) === 'hockey';
+  const soccer = !isBasketball(bet.sport) && !outroEsporte(bet.sport);
   const legs: number[] = [];
+  let comboMargin = 0;
   for (const [i, conditions] of perGame.entries()) {
     const { match } = games[i];
     const game = multi ? `${match.home} x ${match.away}` : undefined;
     if (!conditions) return { ok: false, reason: 'MERCADO', game };
     const combo = conditions.length > 1;
+    const price = combo && soccer ? sameGameCombo(conditions, match) : null;
     const probability = combo
-      ? fairCombo(conditions, match)
+      ? soccer
+        ? (price?.probability ?? null)
+        : fairCombo(conditions, match)
       : fairProbability(conditions[0], match, hockey);
     if (probability === null)
       return combo
@@ -102,6 +110,7 @@ export function checkBetValue(
             missing: multi ? undefined : { condition: conditions[0], match },
           };
     legs.push(probability);
+    comboMargin += price?.margin ?? 0;
   }
 
   const exactScore = perGame.some((conditions) =>
@@ -114,7 +123,8 @@ export function checkBetValue(
     matches: games.map((g) => g.match),
     value,
     canPush: perGame.some((conditions) => conditions?.some(canPush)),
-    margin: exactScore ? CORRECT_SCORE_ERROR : undefined,
+    margin: comboMargin + (exactScore ? CORRECT_SCORE_ERROR : 0) || undefined,
+    estimated: comboMargin > 0,
   };
 }
 
