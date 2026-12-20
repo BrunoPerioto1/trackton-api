@@ -52,8 +52,12 @@ export interface OverloadNote {
   /** Abaixo disso o canal não manda entrar ("menos que o mínimo de 0,25%"). */
   minimumPercent: number | null;
   entries: OverloadEntry[];
-  /** As entradas achadas somam mais que o "já temos": alguma não é deste lado. */
-  overcounted?: boolean;
+  /**
+   * Quanto das entradas achadas o canal conta neste lado (0 a 1). Prop de
+   * jogador citada num total do time converge só em parte: de 0,50% ele conta
+   * 0,13%. Sem valor = contam inteiras.
+   */
+  countedShare?: number;
 }
 
 const PCT = String.raw`(\d{1,3}(?:[.,]\d{1,3})?)\s*%`;
@@ -147,7 +151,7 @@ export interface UserOverload {
   previousEntries: number;
   /** Quantas delas o usuário planilhou. */
   userEntries: number;
-  /** Soma das stakes dele nessas entradas (R$). */
+  /** Soma das stakes dele nessas entradas (R$), só a parte que conta neste lado. */
   userStake: number;
   /** % de regra usada na conta (a maior entre a da tip e a do lado). */
   targetPercent: number | null;
@@ -172,7 +176,8 @@ export function userOverload(
   },
 ): UserOverload {
   const { tipPercent, limit, banca, userStakes } = opts;
-  const userStake = round2(userStakes.reduce((s, v) => s + v, 0));
+  // Na mesma proporção do canal: a aposta dele noutra seleção não pesa inteira.
+  const userStake = round2(userStakes.reduce((s, v) => s + v, 0) * (note.countedShare ?? 1));
   const target =
     note.mode === 'aporte' && note.rulePercent !== null
       ? note.rulePercent // já temos + o que esta aporta (completeNote)
@@ -196,9 +201,7 @@ export function userOverload(
   if (note.kind === 'superodd') return { ...base, reason: 'outro_lado', remainingStake: 0 };
   if (banca === null || target === null) return { ...base, reason: 'falta', remainingStake: null };
 
-  // Achou entrada a mais: o que ele tem deste lado não passa do "já temos".
-  const counted = note.overcounted ? Math.min(userStake, ((note.previousPercent ?? 0) / 100) * banca) : userStake;
-  const falta = (target / 100) * banca - counted;
+  const falta = (target / 100) * banca - userStake;
   if (falta < 0.01) return { ...base, reason: 'completo', remainingStake: 0 };
   if (note.minimumPercent !== null && falta < (note.minimumPercent / 100) * banca)
     return { ...base, reason: 'abaixo_minimo', remainingStake: 0 };

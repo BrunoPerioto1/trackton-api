@@ -126,7 +126,7 @@ describe('stake do aporte', () => {
     const t = { text: tipText('Delta FC x Zeta FC', '1,26', '99,00', aporteNote('0,27', '1,26'), t3.text), percent: 1.26 };
     const r = completeNote(parseOverloadNote(t.text)!, t, [[t3], [t2], [t1]]);
     expect(r.tipIds).toEqual([3]);
-    expect(r.note).toMatchObject({ rulePercent: 1.26, overcounted: false });
+    expect(r.note).toMatchObject({ rulePercent: 1.26, countedShare: 1 });
   });
 
   it('canal aporta mesmo com "já temos" acima da regra da tip (7791)', () => {
@@ -137,11 +137,23 @@ describe('stake do aporte', () => {
     });
   });
 
-  it('entradas somam mais que o "já temos": desconta no máximo ele', () => {
+  it('entradas somam mais que o "já temos": desconta na proporção dele', () => {
     const t = { text: tipText('X x Y', '3,12', '220,00', aporteNote('0,92', '3,12'), t2.text), percent: 3.12 };
     const { note } = completeNote(parseOverloadNote(t.text)!, t, chain);
-    expect(note.overcounted).toBe(true);
-    expect(userOverload(note, { tipPercent: 3.12, limit: null, banca, userStakes: [12, 100] }).remainingStake).toBe(88);
+    expect(note.countedShare).toBeCloseTo(0.92 / 0.97);
+    expect(userOverload(note, { tipPercent: 3.12, limit: null, banca, userStakes: [12, 26.8] })).toMatchObject({
+      userStake: 36.8, remainingStake: 88,
+    });
+  });
+
+  it('cita prop de jogador que converge em parte: a aposta nela não conta inteira (8220)', () => {
+    // Canal mandou 0,50% no jogador e conta 0,13% no total do time.
+    const prop = { id: 8191, text: tipText('Nets x Wizards', '1,93', '50,00'), percent: 1.93 };
+    const t = { text: tipText('Nets x Wizards', '2,41', '229,00', aporteNote('0,13', '2,41'), prop.text), percent: 2.41 };
+    const { note } = completeNote(parseOverloadNote(t.text)!, t, [[prop]]);
+    const u = userOverload(note, { tipPercent: 2.41, limit: 999, banca, userStakes: [77.2] });
+    expect(u).toMatchObject({ reason: 'falta', userStake: 20.07, remainingStake: 76.73 });
+    expect(personalOverloadLine(note, u)).toBe('⚠️ Aporte · canal já tem 0,13%, você R$ 20,07 · falta R$ 76,73');
   });
 });
 
@@ -155,7 +167,7 @@ describe('SOBRECARGA nova é aposta extra', () => {
 
   it('ter pego a anterior não muda a stake, só o aviso', () => {
     expect(calc([22], [[t1]])).toMatchObject({
-      reason: 'extra', remainingStake: 24.8, line: '⚠️ Sobrecarga · canal já tem 0,55%, você R$ 22,00 · aposta extra',
+      reason: 'extra', remainingStake: 24.8, line: '⚠️ Sobrecarga · canal já tem 0,55%, você R$ 18,06 · aposta extra',
     });
     expect(entersFull('extra')).toBe(true);
     expect(calc([], [[t1]])).toMatchObject({

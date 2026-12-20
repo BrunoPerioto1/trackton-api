@@ -169,7 +169,7 @@ export class TipOverloadDto {
   @ApiProperty({ description: 'Quantas delas o usuário planilhou' })
   userEntries!: number;
 
-  @ApiProperty({ description: 'Soma das stakes dele nessas entradas (R$)' })
+  @ApiProperty({ description: 'Soma das stakes dele nessas entradas (R$), só a parte que conta neste lado' })
   userStake!: number;
 
   @ApiProperty({ nullable: true, description: 'Regra usada na conta: a maior entre a % da tip e a do lado' })

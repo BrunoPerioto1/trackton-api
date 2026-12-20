@@ -102,7 +102,7 @@ export function completeNote(
           ? Number((previous + sent).toFixed(2))
           : note.rulePercent,
       entries: tips.map(([t]) => ({ percent: sentPercent(t.text, t.percent) ?? 0, label: '', at: null })),
-      overcounted: previous !== null && sum > previous + TOLERANCE,
+      countedShare: previous !== null && sum > previous + TOLERANCE ? previous / sum : 1,
     },
     tipIds: tips.flat().map((t) => t.id),
   };
