@@ -47,6 +47,26 @@ export function isMultiEvent(game: string, market: string): boolean {
   return extractConfrontos(game, market).length > 1;
 }
 
+// Palpites de tipos diferentes: todos os palpites e depois todos os rótulos, na
+// mesma ordem. "Mais de 4,5 / River Plate - Total de gols / Resultado final" são
+// duas pernas, não três. Só com a conta exata (N palpites + N rótulos, com o
+// único " - " no meio) e com rótulo de verdade no fim: "Vasco vence / Goiás -
+// Resultado final / Mais de 2.5 gols" tem a mesma forma e são três palpites.
+function palpitesEDepoisTipos(partes: string[], jogos: number): string[] | null {
+  if (jogos < 2 || partes.length !== 2 * jogos - 1) return null;
+  if (!partes.every((p, i) => !p.includes(':') && (i === jogos - 1) === /\s-\s/.test(p))) return null;
+  const [ultimo, ...primeiro] = partes[jogos - 1].split(/\s+-\s+/);
+  const palpites = [...partes.slice(0, jogos - 1), ultimo];
+  const rotulos = [primeiro.join(' - '), ...partes.slice(jogos)];
+  return rotulos.every(pareceRotulo) ? palpites.map((p, i) => `${p} - ${rotulos[i]}`) : null;
+}
+
+// Rótulo não tem linha nem resposta. "1x2" e "1º tempo" são os números dele.
+function pareceRotulo(texto: string): boolean {
+  const t = normalize(texto).replace(/\b1x2\b|\b[1-4]o (?:tempo|quarto|set|mapa)\b/g, '');
+  return !/\d/.test(t) && !/^(?:sim|nao|empate)$|\b(?:vencem?|ganham?)\b/.test(t);
+}
+
 /**
  * -> as seleções da múltipla, sem os confrontos, na ordem em que aparecem.
  * "Como, Roma e Inter vencerem" vira uma seleção por time.
@@ -64,6 +84,7 @@ export function selecoesDaMultipla(game: string, market: string): string[] {
     });
   }
   partes = partes.map((p) => p.trim()).filter(Boolean);
+  partes = palpitesEDepoisTipos(partes, extractConfrontos(game, market).length) ?? partes;
   // Rotulo so' na ultima selecao vale pra todas: "Sim / Sim / Sim - Ambas
   // marcam", "Mais de 2,5 / Mais de 2,5 - Total de gols do jogo".
   const ultima = partes.length > 1 ? partes[partes.length - 1].split(/\s+-\s+/) : [];

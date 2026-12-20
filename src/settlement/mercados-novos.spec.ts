@@ -1,6 +1,6 @@
 import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { settleBet } from './settle';
-import { settleMultiEvent } from './multi-event';
+import { selecoesDaMultipla, settleMultiEvent } from './multi-event';
 import type { SettlementContext, Stat } from './settlement.types';
 
 // Mercados do motor v7, com o texto como veio nas tips.
@@ -90,6 +90,39 @@ describe('multipla com o rotulo so na ultima selecao', () => {
     const legs = (milanHome: number) => [leg(0, 'Hapoel Beer Sheva', 'Juventus', 0, 2), leg(1, 'AC Milan', 'Sunderland', milanHome, 1)];
     expect(settleMultiEvent('Múltipla (2 jogos)', market, legs(2)).resultId).toBe(WON);
     expect(settleMultiEvent('Múltipla (2 jogos)', market, legs(1)).resultId).toBe(LOST);
+  });
+  // Tipos diferentes: todos os palpites e depois todos os rótulos, na mesma ordem.
+  describe('palpites e depois os tipos', () => {
+    const dois = 'Milizac x PSG / River Plate x Belgrano · Mais de 4,5 / CA River Plate (Arg) - Total de gols do jogo / Resultado final (1X2)';
+    it.each([
+      [0, 5, 1, 0, WON],
+      [0, 4, 1, 0, LOST],
+      [0, 5, 1, 1, LOST],
+    ])('2 jogos: %ix%i e %ix%i', (h1, a1, h2, a2, result) => {
+      const legs = [leg(0, 'Milizac', 'Paris Saint-Germain', h1, a1), leg(1, 'River Plate', 'Belgrano', h2, a2)];
+      expect(settleMultiEvent('Múltipla (2 jogos)', dois, legs).resultId).toBe(result);
+    });
+
+    const tres = 'Chelsea x Liverpool / AZ Alkmaar x PSV / Ajax x Twente · Chelsea / Mais de 2,5 / Sim - Resultado final (1X2) / Total de gols do jogo / Ambas marcam';
+    it.each([
+      [1, 0, 2, 1, 1, 1, WON],
+      [0, 0, 2, 1, 1, 1, LOST],
+      [1, 0, 1, 1, 1, 1, LOST],
+      [1, 0, 2, 1, 1, 0, LOST],
+    ])('3 jogos: %ix%i, %ix%i e %ix%i', (h1, a1, h2, a2, h3, a3, result) => {
+      const legs = [leg(0, 'Chelsea', 'Liverpool', h1, a1), leg(1, 'AZ Alkmaar', 'PSV', h2, a2), leg(2, 'Ajax', 'Twente', h3, a3)];
+      expect(settleMultiEvent('Múltipla (3 jogos)', tres, legs).resultId).toBe(result);
+    });
+
+    // Mesma forma, mas a última parte é um palpite: são três pernas em dois jogos.
+    it('palpite no fim nao vira tipo', () => {
+      const market = 'Chelsea x Liverpool / AZ Alkmaar x PSV · Mais de 2,5 / AZ Alkmaar - Total de gols / Mais de 1.5 gols';
+      expect(selecoesDaMultipla('Múltipla (2 jogos)', market)).toEqual(['Mais de 2,5', 'AZ Alkmaar - Total de gols', 'Mais de 1.5 gols']);
+    });
+
+    it('sem placar de um jogo nao propoe', () => {
+      expect(settleMultiEvent('Múltipla (2 jogos)', dois, [leg(0, 'Milizac', 'Paris Saint-Germain', 0, 5)]).resultId).toBeNull();
+    });
   });
 });
 
