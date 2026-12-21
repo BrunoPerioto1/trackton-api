@@ -49,17 +49,36 @@ export function isQuotedTip(quoted: string, candidate: string): boolean {
   return key(candidate).startsWith(key(quoted).slice(0, -CUT_TAIL));
 }
 
-/** % que o canal de fato mandou: num aporte a 🛑 é a regra cheia e o 💰, só o que falta. */
-export function sentPercent(text: string, percent: number | null): number | null {
+const LIMIT_LINE = /Limite da aposta:.*?R\$\s*([\d.,]+)/u;
+const brlNum = (raw: string) => Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw);
+const ownLines = (text: string) => {
   const lines = text.split('\n');
   const quote = quoteLineIndex(lines);
-  for (const line of quote === -1 ? lines : lines.slice(0, quote)) {
+  return quote === -1 ? lines : lines.slice(0, quote);
+};
+
+/** 💰 do canal em R$, só da própria tip (não da citada). */
+function channelStake(text: string): number | null {
+  for (const line of ownLines(text)) {
     const raw = line.match(STAKE_LINE)?.[1];
     if (!raw) continue;
-    const brl = Number(raw.includes(',') ? raw.replace(/\./g, '').replace(',', '.') : raw);
-    if (brl > 0) return (brl / CHANNEL_BANKROLL) * 100;
+    const brl = brlNum(raw);
+    if (brl > 0) return brl;
   }
-  return percent;
+  return null;
+}
+
+/** O 💰 bateu no 🚦 da casa: ele não diz mais a % que o canal mandou. */
+export function stakeAtLimit(text: string): boolean {
+  const stake = channelStake(text);
+  const raw = ownLines(text).map((l) => l.match(LIMIT_LINE)?.[1]).find(Boolean);
+  return stake !== null && !!raw && Math.abs(stake - brlNum(raw)) < 0.01;
+}
+
+/** % que o canal de fato mandou: num aporte a 🛑 é a regra cheia e o 💰, só o que falta. */
+export function sentPercent(text: string, percent: number | null): number | null {
+  const brl = channelStake(text);
+  return brl !== null ? (brl / CHANNEL_BANKROLL) * 100 : percent;
 }
 
 /**
@@ -97,8 +116,9 @@ export function completeNote(
   return {
     note: {
       ...note,
+      // 💰 travado no 🚦 não é a % mandada: vale o "valeria X%" do canal.
       rulePercent:
-        note.mode === 'aporte' && previous !== null && sent !== null
+        note.mode === 'aporte' && previous !== null && sent !== null && !(stakeAtLimit(tip.text) && note.rulePercent !== null)
           ? Number((previous + sent).toFixed(2))
           : note.rulePercent,
       entries: tips.map(([t]) => ({ percent: sentPercent(t.text, t.percent) ?? 0, label: '', at: null })),

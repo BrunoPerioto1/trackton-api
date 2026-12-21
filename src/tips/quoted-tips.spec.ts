@@ -200,3 +200,19 @@ describe('cópia do aporte', () => {
     expect(missingStakeFromText('🎯 Apostar R$ 10,80')).toBeNull();
   });
 });
+
+describe('aporte com 💰 travado no limite da casa', () => {
+  const tip = (id: number, pct: string, extra = '') => ({
+    id, percent: Number(pct.replace(',', '.')),
+    text: `🏠 99play\n🆚 Chelsea x Aston Villa\n⚽️ Futebol\n📌 Sim - Ambas marcam\n🏷 1.65\n🚦 Limite da aposta: US$8,80 (R$50,00)\n🛑 ${pct}%\n💰 US$8,80 (R$50,00)\n${extra}`,
+  });
+  const anterior = tip(8313, '2,34');
+  const atual = tip(8320, '2,53', '\nAPORTE: Já temos 0,5% que converge com esta seleção, conforme aposta marcada neste post. O envio de agora valeria 2,53% originalmente, e o campo apenas COMPLETA o que já temos.');
+
+  it('vale o "valeria" do canal, não 💰 + já temos', () => {
+    const { note } = completeNote(parseOverloadNote(atual.text)!, atual, [[anterior]]);
+    expect(note.rulePercent).toBe(2.53);
+    const u = userOverload(note, { tipPercent: 2.53, limit: null, banca: 4000, userStakes: [50] });
+    expect(u).toMatchObject({ reason: 'falta', remainingStake: 51.2 });
+  });
+});
