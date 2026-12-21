@@ -6,6 +6,11 @@ import {
   ownTipText,
 } from './tip-extractors.util';
 import { missingStakeFromText } from './overload-note.util';
+import { accountsInText, accountsLine } from './tip-keyboard.util';
+import { allocateStake, totalLimit } from '../../house/house-accounts.util';
+
+// Linha das contas ("👥 2 contas · …"), com a quebra antes dela.
+const ACCOUNTS_LINE_RE = /\n[^\S\n]*👥 \d+ contas[^\n]*/u;
 
 /** O que o ✏️ Editar muda na cópia da tip: odd, limite (🚦) e casa (🏠). */
 export interface TipEditChanges {
@@ -43,8 +48,12 @@ export function applyTipEdit(text: string, changes: TipEditChanges): string {
       /(🚦[^\n]*R\$\s*)([\d.,]+)/,
       `$1${changes.limit.toFixed(2)}`,
     );
-  if (changes.house != null && changes.house.trim())
+  if (changes.house != null && changes.house.trim()) {
+    const before = out;
     out = out.replace(/^🏠\s*.*$/m, `🏠 ${changes.house.trim()}`);
+    // As contas da linha 👥 são da casa antiga.
+    if (out !== before) out = out.replace(ACCOUNTS_LINE_RE, '');
+  }
   return out + text.slice(own.length);
 }
 
@@ -70,13 +79,24 @@ export function recalcRecommendation(
   const percent = extractPercent(text);
   if (banca !== null && percent !== null) stake = missingStakeFromText(text) ?? (percent / 100) * banca;
   const limit = extractLimitFromText(text);
-  if (limit !== null) stake = Math.min(stake, limit);
+  // Dividida entre contas: o 🚦 vale em cada uma, e a parte delas acompanha.
+  const contas = accountsInText(text);
+  const cap = totalLimit(limit, contas.length);
+  if (cap !== null) stake = Math.min(stake, cap);
 
   const money = (value: number) => value.toFixed(2).replace('.', ',');
   let out = text.replace(
     /^(🎯\s*(?:Recomendação de aposta:|Apostar)\s*R?\$?\s*)[\d.,]+/m,
     `$1${money(stake)}`,
   );
+  if (contas.length) {
+    const parts = allocateStake(
+      stake,
+      contas.map((c, i) => ({ id: i, name: c.name ?? '' })),
+      limit,
+    );
+    out = out.replace(ACCOUNTS_LINE_RE, () => (parts.length >= 2 ? `\n${accountsLine(parts)}` : ''));
+  }
   const odd = extractOddFromText(out);
   if (odd !== null)
     out = out.replace(

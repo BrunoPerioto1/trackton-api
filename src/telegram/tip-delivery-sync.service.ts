@@ -7,11 +7,13 @@ import { UsersRepository } from '../infra/repository/users.repository';
 import { DISCARDED_BANNER, withPrefix, type Body } from './utils/tip-text.util';
 import { tipsCopyKeyboard } from './utils/tip-keyboard.util';
 import { errorArgs } from '../common/utils/log';
+import { plannedCard } from './utils/accounts-progress.util';
+import type { AccountStake } from '../db_types/Bet';
 import type { TipId } from '../db_types/Tips';
 import type { UserId } from '../db_types/Users';
 
 export type DeliveryState =
-  | { kind: 'planilhado'; betId?: number; houseName?: string | null }
+  | { kind: 'planilhado'; betId?: number; houseName?: string | null; parts?: AccountStake[] | null }
   | { kind: 'caiu' }
   | { kind: 'pendente' };
 
@@ -70,23 +72,9 @@ export class TipDeliverySyncService {
           ],
         };
       } else if (state.kind === 'planilhado') {
-        const casa = state.houseName ? ` na ${state.houseName}` : '';
-        novo = withPrefix(body, `✅ PLANILHADO${casa}\n\n`);
-        keyboard = {
-          inline_keyboard: [
-            [
-              { text: '✅ Planilhado', callback_data: 'done' },
-              ...(state.betId
-                ? [
-                    {
-                      text: '👁 Ver resposta',
-                      callback_data: `ver_aposta:${state.betId}`,
-                    },
-                  ]
-                : []),
-            ],
-          ],
-        };
+        const card = plannedCard(tipId, state);
+        novo = withPrefix(body, card.prefix);
+        keyboard = card.keyboard;
       } else {
         keyboard = tipsCopyKeyboard(tipId, delivery.text);
       }

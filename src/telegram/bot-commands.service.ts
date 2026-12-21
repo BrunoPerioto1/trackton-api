@@ -23,7 +23,7 @@ import {
 import { errorArgs } from '../common/utils/log';
 
 // Botões que transformam tip do grupo em aposta: o que o Grátis não usa.
-const TIP_PLANILHAR_ACTIONS = new Set(['planilhar', 'lista_planilhar']);
+const TIP_PLANILHAR_ACTIONS = new Set(['planilhar', 'lista_planilhar', 'conta', 'contas_ok', 'lista_conta']);
 
 // Os comandos "simples" do bot — cada um só conversa com o usuário que
 // chamou, sem envolver fan-out de tips nem callback_query.

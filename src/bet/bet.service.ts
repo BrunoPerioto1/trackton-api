@@ -27,7 +27,14 @@ import type { NewBetEvent } from '../db_types/BetEvents';
 import { calculateProfit } from '../common/utils/bet.utils';
 import { BetFilterDto } from './dto/bet-filter.dto';
 import type { AccountStake, BetId, NewBet, UpdateBet } from '../db_types/Bet';
-import { allocateStake } from '../house/house-accounts.util';
+import {
+  allocateStake,
+  completeAccounts,
+  donePartsOf,
+  hasPending,
+  pendingPartsOf,
+  type AccountRef,
+} from '../house/house-accounts.util';
 import type { BettingHouseId } from '../db_types/BettingHouse';
 import type { UserId } from '../db_types/Users';
 import type { TipId } from '../db_types/Tips';
@@ -178,7 +185,8 @@ export class BetService {
     betData: CreateBetDto,
     tipId?: number,
     origin: BetOrigin = { source: 'app', sourceType: 'manual' },
-    // Múltiplas contas: quanto foi em cada conta da casa. A soma é a stake.
+    // Múltiplas contas: quanto foi em cada conta da casa. A soma das já
+    // planilhadas é a stake; as pendentes entram depois (planAccounts).
     accountStakes?: AccountStake[] | null,
   ) {
     const normalized = normalizeBetData(betData);
@@ -320,11 +328,16 @@ export class BetService {
       // senão as partes deixam de somar a stake. Cabendo numa só, deixa de
       // ser dividida.
       if (updateData.stake !== undefined && current.accountStakes?.length) {
-        const parts = allocateStake(
-          Number(updateData.stake),
-          current.accountStakes.map((a) => ({ id: a.accountId, name: a.name })),
-          Math.max(...current.accountStakes.map((a) => Number(a.stake))),
-        );
+        // A stake é só das contas já planilhadas: as pendentes ficam como estão.
+        const done = donePartsOf(current.accountStakes);
+        const parts = [
+          ...allocateStake(
+            Number(updateData.stake),
+            done.map((a) => ({ id: a.accountId, name: a.name })),
+            Math.max(...done.map((a) => Number(a.stake))),
+          ),
+          ...pendingPartsOf(current.accountStakes),
+        ];
         patch.accountStakes = parts.length >= 2 ? JSON.stringify(parts) : null;
       }
 
@@ -498,6 +511,48 @@ export class BetService {
 
   async findBetByTip(tipId: number, userId: number) {
     return this.betRepository.findByTipId(tipId as TipId, userId as UserId);
+  }
+
+  /**
+   * Planilha mais contas numa tip que já virou aposta em parte delas: a stake
+   * da aposta cresce com a parte de cada uma. null quando a tip ainda não tem
+   * aposta; `changed` false quando as contas já estavam planilhadas.
+   */
+  async planAccounts(
+    tipId: number,
+    userId: number,
+    chosen: (AccountRef & { stake?: number })[],
+    odd?: number,
+  ) {
+    const res = await this.betRepository.changeAccounts(tipId as TipId, userId as UserId, (bet) => {
+      if (!bet.accountStakes) return null;
+      const next = completeAccounts({ stake: bet.stake, odd: bet.odd, parts: bet.accountStakes }, chosen, odd);
+      if (!next) return null;
+      // O valor do cashout é da aposta como estava: não dá pra somar outra conta.
+      const resultId = bet.resultId as ResultIdEnum | null;
+      if (resultId === ResultIdEnum.CASHOUT)
+        throw new BadRequestException('Essa aposta já foi encerrada em cashout. Ajuste o valor em Apostas.');
+      return {
+        stake: next.stake,
+        odd: next.odd,
+        accountStakes: JSON.stringify(next.parts),
+        // Conta lançada depois do resultado: o lucro acompanha a stake nova.
+        ...(resultId !== null && resultId !== ResultIdEnum.PENDING
+          ? { profit: calculateProfit(resultId, next.stake, next.odd) }
+          : {}),
+      };
+    });
+    return res ?? null;
+  }
+
+  /** "Não peguei nas outras": a aposta fica só com as contas já planilhadas. */
+  async closePendingAccounts(tipId: number, userId: number) {
+    const res = await this.betRepository.changeAccounts(tipId as TipId, userId as UserId, (bet) =>
+      hasPending(bet.accountStakes)
+        ? { accountStakes: JSON.stringify(donePartsOf(bet.accountStakes!)) }
+        : null,
+    );
+    return res ?? null;
   }
 
   async deleteBetByTip(tipId: number, userId: number) {

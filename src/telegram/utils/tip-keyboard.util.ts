@@ -5,6 +5,7 @@ import type {
 import { extractAltHouses } from './alt-house.util';
 import { extractHouseFromText } from './tip-extractors.util';
 import { frontUrl } from '../../common/utils/front-url';
+import { brl } from '../../house/house-accounts.util';
 
 /**
  * Linha da cópia quando a 🎯 passa do 🚦 de uma conta e precisa de outra:
@@ -12,11 +13,24 @@ import { frontUrl } from '../../common/utils/front-url';
  * teclado só pelo texto), então o formato "👥 N contas" no começo não pode
  * mudar.
  */
-export function accountsLine(parts: readonly { stake: number }[]): string {
+export function accountsLine(parts: readonly { name?: string | null; stake: number }[]): string {
   const valores = parts
-    .map((p) => `R$ ${p.stake.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
+    .map((p) => `${p.name ? `${p.name} ` : ''}R$ ${p.stake.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`)
     .join(' + ');
   return `👥 ${parts.length} contas · ${valores}`;
+}
+
+/**
+ * Contas da linha 👥, na ordem: é delas que saem os botões por conta. Cópia de
+ * antes dos nomes ("R$ 50,00 + R$ 20,00") vem com `name` null.
+ */
+export function accountsInText(text?: string | null): { name: string | null; stake: number }[] {
+  const line = text?.match(/^\s*👥 \d+ contas · (.+)$/mu)?.[1];
+  if (!line) return [];
+  return [...line.matchAll(/(?:^| \+ )(.*?)\s*R\$ ([\d.]+,\d{2})(?= \+ |\s*$)/g)].map((m) => ({
+    name: m[1].trim() || null,
+    stake: Number(m[2].replace(/\./g, '').replace(',', '.')),
+  }));
 }
 
 /** Quantas contas a linha 👥 da cópia diz; null = conta única. */
@@ -52,7 +66,8 @@ export function tipsCopyKeyboard(
           .filter((alt) => alt.name.toLowerCase() !== house?.toLowerCase())
       : [];
   const refused = !!text && /^\s*🚫 Você recusou a /m.test(text);
-  // Múltiplas contas: o Planilhar abre a confirmação conta por conta.
+  // Múltiplas contas: um botão por conta (as outras ficam pendentes) e um pra
+  // todas de uma vez, que abre a confirmação.
   const contas = tipId !== undefined ? accountsFromText(text) : null;
 
   const actions: InlineKeyboardButton[] = [
@@ -61,6 +76,9 @@ export function tipsCopyKeyboard(
   ];
   if (contas !== null && !refused) {
     const rows: InlineKeyboardButton[][] = [
+      ...accountsInText(text).map((c, i) => [
+        { text: `Planilhar ${c.name ?? `Conta ${i + 1}`} · R$ ${brl(c.stake)}`, callback_data: `conta${suffix}:${i}` },
+      ]),
       [{ text: `👥 Planilhar nas ${contas} contas`, callback_data: `contas${suffix}` }],
     ];
     if (alts.length)

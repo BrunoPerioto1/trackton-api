@@ -8,6 +8,7 @@ import {
 import { ResultIdEnum } from "../../bet/dto/result-id.enum";
 import { isNotEmpty } from "class-validator";
 import { UserId } from "../../db_types/Users";
+import type { AccountStake } from "../../db_types/Bet";
 import { BetId, NewBet, UpdateBet } from "../../db_types/Bet";
 import { ResultId } from "../../db_types/Results";
 import { TipId } from "../../db_types/Tips";
@@ -390,11 +391,57 @@ export class BetRepository {
   async findByTipId(tipId: TipId, userId: UserId) {
     return this.dbWrite
       .selectFrom('bets')
-      .select(['id', 'game', 'createdAt'])
+      .select(['id', 'game', 'createdAt', 'accountStakes'])
       .where('tipId', '=', tipId)
       .where('userId', '=', userId)
       .where('deletedAt', 'is', null)
       .executeTakeFirst();
+  }
+
+  // Muda as contas da aposta de uma tip com a linha travada: dois cliques
+  // seguidos (Conta 2 e Conta 3, ou bot e app) chegam em instâncias diferentes
+  // e sem a trava o segundo gravaria por cima do primeiro.
+  // undefined = a tip não tem aposta; `changed` false = nada a fazer.
+  async changeAccounts(
+    tipId: TipId,
+    userId: UserId,
+    change: (bet: {
+      stake: number;
+      odd: number;
+      accountStakes: AccountStake[] | null;
+      resultId: number | null;
+    }) => UpdateBet | null,
+  ) {
+    return this.dbWrite.transaction().execute(async (trx) => {
+      const bet = await trx
+        .selectFrom("bets")
+        .selectAll()
+        .where("tipId", "=", tipId)
+        .where("userId", "=", userId)
+        .where("deletedAt", "is", null)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!bet) return undefined;
+      const result = await trx
+        .selectFrom("betResults")
+        .select("resultId")
+        .where("betId", "=", bet.id)
+        .executeTakeFirst();
+      const patch = change({
+        stake: Number(bet.stake),
+        odd: Number(bet.odd),
+        accountStakes: bet.accountStakes,
+        resultId: result?.resultId ?? null,
+      });
+      if (!patch) return { bet, changed: false };
+      const updated = await trx
+        .updateTable("bets")
+        .set({ ...patch, updatedAt: new Date() })
+        .where("id", "=", bet.id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return { bet: updated, changed: true };
+    });
   }
 
   async delete(betId: BetId, userId: UserId) {

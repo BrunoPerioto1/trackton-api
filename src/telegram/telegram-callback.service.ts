@@ -1,5 +1,5 @@
 import { betSummaryAlert } from './utils/bet-summary-alert.util';
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { UsersService } from '../users/users.service';
 import { TipsService } from '../tips/tips.service';
 import { BetTextService } from './bet-text.service';
@@ -29,6 +29,11 @@ import { frontUrl } from '../common/utils/front-url';
 import { errorArgs } from '../common/utils/log';
 import { brl } from '../house/house-accounts.util';
 import { accountsAlert, CONFIRM_RE, confirmPrefix } from './utils/accounts-confirm.util';
+import { accountToast, PARTIAL_RE, plannedCard } from './utils/accounts-progress.util';
+import { accountsInText } from './utils/tip-keyboard.util';
+import { findPart, type AccountRef } from '../house/house-accounts.util';
+import type { AccountStake } from '../db_types/Bet';
+import type { BetOrigin } from '../bet/bet-normalization';
 
 
 // Dispatcher de callback_query: os botões da cópia individual (Planilhar /
@@ -75,6 +80,57 @@ export class TelegramCallbackService {
       if (!String(err).includes('message is not modified'))
         this.logger.error(...errorArgs('Erro ao atualizar lista de pendentes', err));
     }
+  }
+
+  /**
+   * Botão de uma conta só. A primeira conta cria a aposta com as outras
+   * pendentes; as seguintes somam na mesma aposta. null = a tip já estava
+   * planilhada por inteiro, sem divisão.
+   */
+  private async planOneAccount(
+    ctx: BotContext,
+    userId: number,
+    tipId: number,
+    tipText: string,
+    ref: AccountRef,
+    replyTo?: number,
+    origin?: BetOrigin,
+  ) {
+    const existing = await this.betService.planAccounts(tipId, userId, [ref]);
+    if (existing) return this.planned(existing, ref, false);
+    try {
+      const aposta = await this.betTextService.processBetText(
+        ctx, tipText, replyTo, tipId, undefined, origin, true, true, ref,
+      );
+      return {
+        ...this.planned({ bet: aposta, changed: true }, ref, true),
+        duplicate: aposta.duplicate.isPotentialDuplicate,
+      };
+    } catch (err) {
+      // Duas contas tocadas quase juntas: a outra criou a aposta primeiro.
+      if (!(err instanceof TipAlreadyPlanilhadaException)) throw err;
+      const again = await this.betService.planAccounts(tipId, userId, [ref]);
+      if (!again) throw err;
+      return this.planned(again, ref, false);
+    }
+  }
+
+  private planned(
+    { bet, changed }: { bet: { id: number; stake: number | string; accountStakes: AccountStake[] | null }; changed: boolean },
+    ref: AccountRef,
+    created: boolean,
+  ) {
+    const parts = bet.accountStakes;
+    const part = findPart(parts ?? [], ref);
+    const name = part?.name ?? ref.name ?? 'Conta';
+    return {
+      betId: Number(bet.id),
+      parts,
+      changed,
+      created,
+      duplicate: false,
+      toast: changed ? accountToast(name, part?.stake ?? Number(bet.stake), parts) : `✅ ${name} já estava planilhada.`,
+    };
   }
 
   async handle(ctx: BotContext) {
@@ -157,6 +213,81 @@ export class TelegramCallbackService {
       } catch (err) {
         this.logger.error(...errorArgs('❌ Erro na confirmação por conta', err));
         await ctx.answerCbQuery('❌ Erro ao montar a confirmação.');
+      }
+      return;
+    }
+
+    // conta:<tipId>:<posição>:<accountId> planilha uma conta só e deixa as
+    // outras pendentes no próprio card; conta_fim encerra as que faltam.
+    if (action === 'conta' || action === 'conta_fim') {
+      if (!text || tipId === null) {
+        await ctx.answerCbQuery('❌ Não consegui ler o texto da mensagem.');
+        return;
+      }
+      const user = await this.usersService.findByTelegramUserId(fromId);
+      if (!user) {
+        await ctx.answerCbQuery('❌ Conta não vinculada.');
+        return;
+      }
+      const lock = `${user.id}:${tipId}`;
+      if (this.inFlight.has(lock)) {
+        await ctx.answerCbQuery('⏳ Ainda gravando a outra conta. Toque de novo.');
+        return;
+      }
+      this.inFlight.add(lock);
+      try {
+        const limpo = withoutPrefix(withoutPrefix(body, PARTIAL_RE), CONFIRM_RE);
+        let card: { betId: number; parts: AccountStake[] | null; toast: string; duplicate: boolean };
+        if (action === 'conta_fim') {
+          const closed = await this.betService.closePendingAccounts(tipId, user.id);
+          if (!closed) {
+            await ctx.answerCbQuery('❌ Essa aposta não está mais na planilha.');
+            return;
+          }
+          card = {
+            betId: Number(closed.bet.id),
+            parts: closed.bet.accountStakes,
+            toast: closed.changed ? '✅ Fechada só com as contas planilhadas.' : 'Nenhuma conta pendente.',
+            duplicate: false,
+          };
+        } else {
+          const index = args[1] ?? 0;
+          card = await this.planOneAccount(
+            ctx,
+            user.id,
+            tipId,
+            limpo.text,
+            { accountId: args[2] || undefined, name: accountsInText(limpo.text)[index]?.name, index },
+            msg!.message_id,
+            {
+              source: 'telegram',
+              sourceType: 'text',
+              telegramMessageId: msg!.message_id,
+              telegramChatId: String(msg!.chat.id),
+            },
+          );
+        }
+        const { prefix, keyboard } = plannedCard(tipId, card);
+        await Promise.all([
+          editBody(withPrefix(limpo, prefix), keyboard).catch((err) => {
+            // Clique repetido num card que já estava certo.
+            if (!String(err).includes('message is not modified')) throw err;
+          }),
+          ctx.answerCbQuery(
+            card.duplicate ? `⚠️ Parece duplicada: você planilhou uma igual há pouco.\n${card.toast}` : card.toast,
+            card.duplicate ? { show_alert: true } : undefined,
+          ),
+        ]);
+      } catch (err) {
+        this.logger.error(...errorArgs('❌ Erro ao planilhar uma conta', err));
+        await ctx.answerCbQuery(
+          err instanceof BadRequestException
+            ? `❌ ${err.message}`
+            : '❌ Não deu pra planilhar. Veja o chat ou tente de novo.',
+          { show_alert: true },
+        );
+      } finally {
+        this.inFlight.delete(lock);
       }
       return;
     }
@@ -492,6 +623,7 @@ export class TelegramCallbackService {
     // mensagem nova (é isso que evita poluir o chat de novo).
     if (
       action === 'lista_planilhar' ||
+      action === 'lista_conta' ||
       action === 'lista_caiu' ||
       action === 'lista_editar'
     ) {
@@ -528,6 +660,46 @@ export class TelegramCallbackService {
           return;
         }
         const label = extractGameFromText(tip.text) ?? `#${tipId}`;
+
+        // Uma conta só: a tip continua na lista enquanto faltar alguma.
+        if (action === 'lista_conta') {
+          const delivery = await this.tipsService.findDelivery(tipId, user.id);
+          const tipText = delivery?.text ?? tip.text;
+          const index = args[2] ?? 0;
+          try {
+            const r = await this.planOneAccount(
+              ctx,
+              user.id,
+              tipId,
+              tipText,
+              { accountId: args[3] || undefined, name: accountsInText(tipText)[index]?.name, index },
+              delivery?.messageId ?? msg?.message_id,
+            );
+            await this.tipFanoutService.markDeliveredMessage(user, tipId, 'planilhado', r.betId, r.parts);
+            await ctx.answerCbQuery(r.toast);
+            // Desfazer apaga a aposta inteira: só na conta que a criou.
+            if (r.created) undo = { tipId, kind: 'planilhar', label };
+          } catch (err) {
+            this.logger.error(...errorArgs('❌ Erro ao planilhar uma conta do /pendentes', err));
+            await ctx.answerCbQuery(`❌ ${label}: não deu pra planilhar. Veja a resposta no chat.`);
+            return;
+          }
+          await this.refreshList(ctx, user, page, undo);
+          return;
+        }
+
+        // Descartar com parte das contas já planilhada: a aposta fica só com elas.
+        if (action === 'lista_caiu') {
+          const closed = await this.betService.closePendingAccounts(tipId, user.id);
+          if (closed?.changed) {
+            await this.tipFanoutService.markDeliveredMessage(
+              user, tipId, 'planilhado', Number(closed.bet.id), closed.bet.accountStakes,
+            );
+            await ctx.answerCbQuery(`✅ ${label}: fechada só com as contas planilhadas.`);
+            await this.refreshList(ctx, user, page);
+            return;
+          }
+        }
 
         // Item ja resolvido (clique numa lista antiga, ou segundo clique
         // depois do commit): nao cria nada de novo, so recarrega a lista.
@@ -573,6 +745,7 @@ export class TelegramCallbackService {
               tipId,
               'planilhado',
               aposta?.id,
+              aposta?.accountStakes,
             );
             await ctx.answerCbQuery(`✅ ${label} planilhada!`);
             undo = { tipId, kind: 'planilhar', label };

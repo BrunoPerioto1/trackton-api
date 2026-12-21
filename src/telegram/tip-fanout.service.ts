@@ -1,3 +1,4 @@
+import type { AccountStake } from '../db_types/Bet';
 import type { MessageEntity } from 'telegraf/types';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Telegraf } from 'telegraf';
@@ -434,12 +435,14 @@ ${line}`;
     tipId: number,
     kind: 'planilhado' | 'caiu' | 'pendente',
     betId?: number,
+    /** Contas da aposta: com alguma pendente, o card mostra as que faltam. */
+    parts?: AccountStake[] | null,
   ) {
     if (!user.telegramUserId) return;
     await this.deliverySync.sync(
       user,
       tipId,
-      kind === 'planilhado' ? { kind, betId } : { kind },
+      kind === 'planilhado' ? { kind, betId, parts } : { kind },
     );
   }
 }

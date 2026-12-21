@@ -2,6 +2,8 @@ import type { InlineKeyboardButton } from 'telegraf/types';
 import { Injectable } from '@nestjs/common';
 import { TipsService } from '../tips/tips.service';
 import { escapeHtml } from './utils/tip-text.util';
+import { accountsInText } from './utils/tip-keyboard.util';
+import { brl } from '../house/house-accounts.util';
 import {
   extractGameFromText,
   extractHouseFromText,
@@ -64,7 +66,7 @@ export class PendentesService {
       minPercentFilter,
     );
     const pendentes = rows.filter(
-      (r) => r.betId == null && r.dismissalId == null,
+      (r) => (r.betId == null && r.dismissalId == null) || r.openAccounts,
     );
 
     const undoRow = undo
@@ -137,24 +139,43 @@ export class PendentesService {
       // linha, e o link_preview_options: is_disabled no envio corta o card
       // de prévia gigante que o Telegram gera pra URL solta no texto.
       if (link) listText += `   🔗 <a href="${escapeHtml(link)}">Aposta</a>\n`;
+      // Dividida entre contas: um botão por conta que falta.
+      const parts = tip.openAccounts ? (tip.betAccountStakes ?? []) : [];
+      const contas = parts.length
+        ? parts.map((p) => ({ name: p.name, stake: p.stake, accountId: p.accountId, pending: !!p.pending }))
+        : accountsInText(tip.deliveryText).map((c, i) => ({
+            name: c.name ?? `Conta ${i + 1}`,
+            stake: c.stake,
+            accountId: 0,
+            pending: true,
+          }));
+      for (const c of contas) listText += `   ${c.pending ? '⏳' : '✅'} ${escapeHtml(c.name)} R$ ${brl(c.stake)}\n`;
       listText += '\n';
 
       // Numero do item no rotulo: com varias linhas de botoes identicas nao
       // dava pra saber qual botao pertencia a qual pendencia.
       const tag = toKeycapNumber(counter);
+      contas.forEach((c, index) => {
+        if (c.pending)
+          keyboardRows.push([
+            {
+              text: `${tag} Planilhar ${c.name} · R$ ${brl(c.stake)}`,
+              callback_data: `lista_conta:${tip.id}:${currentPage}:${index}:${c.accountId}`,
+            },
+          ]);
+      });
       keyboardRows.push([
+        ...(contas.length
+          ? []
+          : [{ text: `${tag} ✅ Planilhar`, callback_data: `lista_planilhar:${tip.id}:${currentPage}` }]),
         {
-          text: `${tag} ✅ Planilhar`,
-          callback_data: `lista_planilhar:${tip.id}:${currentPage}`,
-        },
-        {
-          text: `${tag} ❌ Descartar`,
+          text: tip.openAccounts ? `${tag} ❌ Não peguei` : `${tag} ❌ Descartar`,
           callback_data: `lista_caiu:${tip.id}:${currentPage}`,
         },
-        {
-          text: `${tag} ✏️ Editar`,
-          callback_data: `lista_editar:${tip.id}:${currentPage}`,
-        },
+        // Já virou aposta: aí se edita em Apostas.
+        ...(tip.openAccounts
+          ? []
+          : [{ text: `${tag} ✏️ Editar`, callback_data: `lista_editar:${tip.id}:${currentPage}` }]),
       ]);
     }
 

@@ -7,7 +7,7 @@ const parts = [
   { accountId: 1, name: 'Conta 1', stake: 50 },
   { accountId: 2, name: 'Conta 2', stake: 50 },
 ];
-const tip = `🏠 Bet365\n🆚 Flamengo x Palmeiras\n⚽️ Futebol\n📌 Mais de 2.5 gols\n🏷 1,85\n🚦 R$ 50,00\n${accountsLine([{ stake: 50 }, { stake: 20 }])}\n\n🎯 Apostar R$ 70,00\n💰 Lucro R$ 59,50`;
+const tip = `🏠 Bet365\n🆚 Flamengo x Palmeiras\n⚽️ Futebol\n📌 Mais de 2.5 gols\n🏷 1,85\n🚦 R$ 50,00\n${accountsLine([{ name: 'Conta 1', stake: 50 }, { name: 'Conta 2', stake: 20 }])}\n\n🎯 Apostar R$ 70,00\n💰 Lucro R$ 59,50`;
 
 describe('confirmação por conta', () => {
   it('monta a confirmação e sai inteira, devolvendo a tip', () => {
@@ -40,9 +40,13 @@ describe('linha 👥 e teclado', () => {
     expect(accountsFromText('🏠 Bet365')).toBeNull();
   });
 
-  it('o Planilhar vira "nas N contas" e abre a confirmação', () => {
+  it('um botão por conta e um pra todas de uma vez', () => {
     const kb = tipsCopyKeyboard(7, tip);
-    expect(kb.inline_keyboard[0]).toEqual([{ text: '👥 Planilhar nas 2 contas', callback_data: 'contas:7' }]);
+    expect(kb.inline_keyboard.slice(0, 3)).toEqual([
+      [{ text: 'Planilhar Conta 1 · R$ 50,00', callback_data: 'conta:7:0' }],
+      [{ text: 'Planilhar Conta 2 · R$ 20,00', callback_data: 'conta:7:1' }],
+      [{ text: '👥 Planilhar nas 2 contas', callback_data: 'contas:7' }],
+    ]);
     expect(kb.inline_keyboard.at(-1)!.map((b) => b.text)).toEqual(['✏️', '❌']);
   });
 

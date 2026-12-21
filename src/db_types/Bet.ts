@@ -10,6 +10,8 @@ export interface AccountStake {
   accountId: number;
   name: string;
   stake: number;
+  /** Ainda não planilhada nesta conta: não entra na stake da aposta. */
+  pending?: boolean;
 }
 
 export default interface BetsTable {

@@ -9,11 +9,24 @@ import type { NewTip, TipId } from '../../db_types/Tips';
 import type { NewTipDelivery } from '../../db_types/TipDeliveries';
 import type { NewTipDeliveryFailure } from '../../db_types/TipDeliveryFailures';
 import type { UserId } from '../../db_types/Users';
+import { ResultIdEnum } from '../../bet/dto/result-id.enum';
 
 export interface TipListFilter {
   status?: 'pending' | 'planilhada' | 'caiu';
   q?: string;
 }
+
+// Aposta dividida que ainda tem conta por planilhar: a tip segue na fila. Sai
+// dela quando a aposta é liquidada ou depois da janela de 48h, como a tip que
+// ninguém tocou. Exige `tips as t` e `bets as b` na query.
+const openAccounts = (since: Date) =>
+  sql<boolean>`coalesce(
+    b.account_stakes @> '[{"pending": true}]'::jsonb
+    AND t.created_at >= ${since}
+    AND EXISTS (SELECT 1 FROM bet_results obr WHERE obr.bet_id = b.id AND obr.result_id = ${ResultIdEnum.PENDING}),
+    false)`;
+
+const openSince = () => new Date(Date.now() - TipsRepository.UNTOUCHED_WINDOW_MS);
 
 @Injectable()
 export class TipsRepository {
@@ -113,6 +126,9 @@ export class TipsRepository {
         // lista reaproveita esse valor em vez de recasar contra uma janela que
         // pode ja ter perdido o jogo.
         'b.eventStartAt as betEventStartAt',
+        'b.accountStakes as betAccountStakes',
+        'b.houseId as betHouseId',
+        openAccounts(openSince()).as('openAccounts'),
         'd.id as dismissalId',
         'td.text as deliveryText',
       ])
@@ -159,9 +175,15 @@ export class TipsRepository {
   private listFiltered(userId: UserId, minPercentFilter: number | null, filter: TipListFilter) {
     const termo = filter.q?.trim();
     return this.listBase(userId, minPercentFilter)
-      .$if(filter.status === 'planilhada', (qb) => qb.where('b.id', 'is not', null))
+      .$if(filter.status === 'planilhada', (qb) =>
+        qb.where('b.id', 'is not', null).where(sql<boolean>`NOT ${openAccounts(openSince())}`),
+      )
       .$if(filter.status === 'caiu', (qb) => qb.where('b.id', 'is', null).where('d.id', 'is not', null))
-      .$if(filter.status === 'pending', (qb) => qb.where('b.id', 'is', null).where('d.id', 'is', null))
+      .$if(filter.status === 'pending', (qb) =>
+        qb.where((eb) =>
+          eb.or([eb.and([eb('b.id', 'is', null), eb('d.id', 'is', null)]), openAccounts(openSince())]),
+        ),
+      )
       // Busca no texto da mensagem (jogo, mercado, casa). Curinga do LIKE
       // digitado pelo usuário vale como letra.
       .$if(!!termo, (qb) => qb.where('t.text', 'ilike', `%${termo!.replace(/[\\%_]/g, (c) => '\\' + c)}%`));
@@ -184,6 +206,9 @@ export class TipsRepository {
         't.createdAt',
         'b.id as betId',
         'b.eventStartAt as betEventStartAt',
+        'b.accountStakes as betAccountStakes',
+        'b.houseId as betHouseId',
+        openAccounts(openSince()).as('openAccounts'),
         'd.id as dismissalId',
         'td.text as deliveryText',
       ])
@@ -242,23 +267,33 @@ export class TipsRepository {
 
   /** Contadores das abas: ignoram busca e casa, como sempre fizeram. */
   async countByStatus(userId: UserId, minPercentFilter: number | null) {
+    const open = openAccounts(openSince());
     const row = await this.listBase(userId, minPercentFilter)
       .select((eb) => [
-        eb.fn.countAll<string>().filterWhere('b.id', 'is not', null).as('planilhadas'),
+        eb.fn
+          .countAll<string>()
+          .filterWhere((fb) => fb.and([fb('b.id', 'is not', null), sql<boolean>`NOT ${open}`]))
+          .as('planilhadas'),
         eb.fn
           .countAll<string>()
           .filterWhere((fb) => fb.and([fb('b.id', 'is', null), fb('d.id', 'is not', null)]))
           .as('caidas'),
         eb.fn
           .countAll<string>()
-          .filterWhere((fb) => fb.and([fb('b.id', 'is', null), fb('d.id', 'is', null)]))
+          .filterWhere((fb) => fb.or([fb.and([fb('b.id', 'is', null), fb('d.id', 'is', null)]), open]))
           .as('pending'),
+        // Contas que faltam nas divididas: planilhar uma delas não muda o
+        // número de tips, e é por aqui que a tela aberta percebe.
+        sql<string>`coalesce(sum(jsonb_array_length(
+          jsonb_path_query_array(b.account_stakes, '$[*] ? (@.pending == true)')
+        )) FILTER (WHERE ${open}), 0)`.as('pendingAccounts'),
       ])
       .executeTakeFirstOrThrow();
     return {
       pending: Number(row.pending),
       planilhadas: Number(row.planilhadas),
       caidas: Number(row.caidas),
+      pendingAccounts: Number(row.pendingAccounts),
     };
   }
 

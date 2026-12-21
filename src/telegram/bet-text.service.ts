@@ -10,7 +10,14 @@ import { CreateBetDto } from '../bet/dto/bet.dto';
 import { UsersService } from '../users/users.service';
 import { HouseService } from '../house/house.service';
 import { HouseAccountService } from '../house/house-account.service';
-import { allocateStake, isMultiAccount, totalLimit } from '../house/house-accounts.util';
+import {
+  allocateStake,
+  findPart,
+  isMultiAccount,
+  onlyAccount,
+  totalLimit,
+  type AccountRef,
+} from '../house/house-accounts.util';
 import type { AccountStake } from '../db_types/Bet';
 import { TipFanoutService } from './tip-fanout.service';
 import {
@@ -142,6 +149,8 @@ export class BetTextService {
     // stake só vai pra outra conta no que passar do limite da primeira. Print e texto solto ficam de fora (a stake
     // ali é o que foi apostado numa conta só).
     splitAccounts = false,
+    // Botão de uma conta só: grava a parte dela e deixa as outras pendentes.
+    account?: AccountRef,
   ) {
     try {
       // Casa inteira (não só o id): o nome vai na resposta "Aposta salva" e
@@ -242,7 +251,15 @@ export class BetTextService {
       };
       // A conta seguinte só entra quando a stake passa do 🚦 de uma conta.
       const parts = multi ? allocateStake(apostaData.stake, accounts, perAccount) : [];
-      const accountStakes: AccountStake[] | null = parts.length >= 2 ? parts : null;
+      let accountStakes: AccountStake[] | null = parts.length >= 2 ? parts : null;
+      if (account) {
+        const part = findPart(parts, account);
+        if (!part) throw new Error('CONTA_MUDOU');
+        if (accountStakes) {
+          accountStakes = onlyAccount(accountStakes, part.accountId);
+          apostaData.stake = part.stake;
+        }
+      }
       const aposta = await this.betService.createBet(apostaData, tipId, source, accountStakes);
 
       let houseName = 'N/A';
@@ -311,6 +328,11 @@ export class BetTextService {
       } else if ((err as Error).message === 'NAO_ENTRAR') {
         await ctx.reply(
           '⚠️ Essa tip está em sobrecarga pra você (a recomendação é R$ 0,00), então não planilhei.\nSe apostou mesmo assim, use ✏️ Editar, coloque o valor e clique em Planilhar de novo.',
+          extra,
+        );
+      } else if ((err as Error).message === 'CONTA_MUDOU') {
+        await ctx.reply(
+          '❌ As contas dessa casa ou o limite mudaram depois que a tip chegou, então não planilhei. Confira em Casas e planilhe pelo app.',
           extra,
         );
       } else if ((err as Error).message === 'CASA_INVALIDA') {

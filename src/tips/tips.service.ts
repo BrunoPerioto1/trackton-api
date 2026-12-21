@@ -7,6 +7,7 @@ import { HouseAccountService } from '../house/house-account.service';
 import {
   allocateStake,
   isMultiAccount,
+  pendingPartsOf,
   sumStakes,
   totalLimit,
   type ActiveAccount,
@@ -114,8 +115,9 @@ export class TipsService {
 
     // O bot trata segundo clique como no-op em vez de erro (mensagem antiga,
     // clique duplo). Mesma coisa aqui: devolve a aposta que já existe.
+    // Planilhada só em parte das contas: a tela manda as que faltavam.
     const existing = await this.betService.findBetByTip(tipId, userId);
-    if (existing) return { bet: existing, alreadyExisted: true };
+    if (existing) return this.completeTip(tipId, userId, overrides, existing);
 
     // A cópia entregue é a que o usuário viu, e o "✏️ Editar" do bot muda odd,
     // limite e casa nela: vale ela, como no Planilhar do /pendentes.
@@ -143,8 +145,15 @@ export class TipsService {
     let accountStakes: AccountStake[] | null = null;
     let stake: number | null;
     if (overrides.accounts?.length) {
-      accountStakes = pickAccountStakes(overrides.accounts, accounts);
-      stake = sumStakes(accountStakes);
+      // A stake é só das contas de agora; as pendentes entram na aposta marcadas.
+      const later = overrides.pendingAccounts ?? [];
+      const picked = pickAccountStakes([...overrides.accounts, ...later], accounts);
+      stake = sumStakes(picked.slice(0, overrides.accounts.length));
+      const pendingIds = new Set(later.map((a) => a.accountId));
+      accountStakes = accounts.flatMap((a) => {
+        const part = picked.find((p) => p.accountId === a.id);
+        return part ? [pendingIds.has(a.id) ? { ...part, pending: true } : part] : [];
+      });
     } else {
       stake = overrides.stake ?? (await this.resolveStake(tip, userId, delivery?.text, accounts));
       if (stake !== null && isMultiAccount(accounts) && houseId === tipHouseId) {
@@ -189,6 +198,7 @@ export class TipsService {
         kind: 'planilhado',
         betId: bet.id,
         houseName,
+        parts: bet.accountStakes,
       });
       return { bet, alreadyExisted: false };
     } catch (error) {
@@ -197,8 +207,38 @@ export class TipsService {
       if (!(error instanceof TipAlreadyPlanilhadaException)) throw error;
       const bet = await this.betService.findBetByTip(tipId, userId);
       if (!bet) throw error;
-      return { bet, alreadyExisted: true };
+      return this.completeTip(tipId, userId, overrides, bet);
     }
+  }
+
+  // Soma na aposta da tip as contas que estavam pendentes. `completed` separa
+  // isso do clique repetido; `alreadyExisted` segue true porque a aposta não é
+  // nova (o Desfazer do lote apaga só as que ele criou).
+  private async completeTip<T>(tipId: number, userId: number, overrides: PlanilharTipDto, existing: T) {
+    if (!overrides.accounts?.length) return { bet: existing, alreadyExisted: true, completed: false };
+    const res = await this.betService.planAccounts(tipId, userId, overrides.accounts, overrides.odd);
+    if (!res?.changed) return { bet: res?.bet ?? existing, alreadyExisted: true, completed: false };
+    await this.syncPlanned(tipId, userId, res.bet);
+    return { bet: res.bet, alreadyExisted: true, completed: true };
+  }
+
+  private syncPlanned(tipId: number, userId: number, bet: { id: number; accountStakes: AccountStake[] | null }) {
+    return this.deliverySync.sync({ id: userId }, tipId, {
+      kind: 'planilhado',
+      betId: Number(bet.id),
+      parts: bet.accountStakes,
+    });
+  }
+
+  /**
+   * "Caiu" da tela. Com parte das contas já planilhada, a aposta fica só com
+   * elas em vez de a tip ser descartada. A cópia no Telegram acompanha.
+   */
+  async dismissFromApp(tipId: number, userId: number) {
+    const closed = await this.betService.closePendingAccounts(tipId, userId);
+    if (closed?.changed) return this.syncPlanned(tipId, userId, closed.bet);
+    await this.dismissTip(tipId, userId);
+    await this.deliverySync.sync({ id: userId }, tipId, { kind: 'caiu' });
   }
 
   // A entrega manda, igual à lista: é a "🎯 Recomendação de aposta" que o
@@ -347,7 +387,12 @@ export class TipsService {
       const odd = fromDelivery(row.deliveryText, row.text, extractOddFromText);
       const limit = fromDelivery(row.deliveryText, row.text, extractLimitFromText);
       const houseName = fromDelivery(row.deliveryText, row.text, extractHouseFromText);
-      const houseId = houseIdOf(houseName);
+      // Planilhada em parte das contas: a casa é a da aposta (as contas são
+      // dela) e a stake é só o que falta.
+      const parts = row.betAccountStakes ?? [];
+      const open = row.openAccounts ? pendingPartsOf(parts) : [];
+      const tipHouseId = houseIdOf(houseName);
+      const houseId = open.length && row.betHouseId != null ? Number(row.betHouseId) : tipHouseId;
       // A entrega tem o número que o usuário já viu na DM, então ela manda.
       // Sem entrega (tip anterior ao vínculo, ou filtrada na hora do fan-out)
       // refaz a mesma conta — é o que o Planilhar usaria de qualquer forma, e
@@ -367,19 +412,23 @@ export class TipsService {
       const accounts = (houseId !== null && accountsByHouse.get(houseId)) || [];
       const accountCount = accounts.length;
       const multiStake =
-        left === undefined && accountCount >= 2
+        !open.length && left === undefined && accountCount >= 2
           ? computeStake(row.percent, totalLimit(limit, accountCount), banca)
           : null;
-      const stake =
-        left !== undefined
+      const stake = open.length
+        ? sumStakes(open)
+        : left !== undefined
           ? left
           : (multiStake ??
             extractRecommendedStakeFromText(row.deliveryText ?? '') ??
             computeStake(row.percent, limit, banca));
 
       // Cada conta é um bilhete: o link leva a parte da primeira, como no bot.
-      const slipStake = stake !== null ? (allocateStake(stake, accounts, limit)[0]?.stake ?? stake) : null;
-      const link = extractLinkFromText(row.text);
+      const slipStake =
+        open[0]?.stake ??
+        (stake !== null ? (allocateStake(stake, accounts, limit)[0]?.stake ?? stake) : null);
+      // O link do canal é da casa principal: apostada em outra, não serve.
+      const link = houseId === tipHouseId ? extractLinkFromText(row.text) : null;
 
       // Outras casas da mesma tip ("2,45 @1,92 https://stake…"): a cópia
       // entregue já traz a linha pronta; sem ela, monta a partir do canal.
@@ -409,7 +458,7 @@ export class TipsService {
         createdAt: row.createdAt,
         altHouses,
         houseRefused: houseId !== null && refusedHouseIds.includes(houseId),
-        status: row.betId != null ? 'planilhada' : row.dismissalId != null ? 'caiu' : 'pending',
+        status: open.length ? 'pending' : row.betId != null ? 'planilhada' : row.dismissalId != null ? 'caiu' : 'pending',
         betId: row.betId != null ? Number(row.betId) : null,
         // Nome cadastrado quando casou: o canal escreve "bet365", a lista de
         // apostas mostra "BET365" — a mesma casa com duas grafias na tela.
@@ -422,10 +471,13 @@ export class TipsService {
         percent: row.percent != null ? Number(row.percent) : null,
         limit,
         accountCount,
+        accounts: parts.length
+          ? parts.map((p) => ({ accountId: p.accountId, name: p.name, stake: p.stake, pending: !!p.pending }))
+          : null,
         recommendedStake: stake,
         potentialProfit:
           (multiStake !== null && odd !== null ? Number((multiStake * odd - multiStake).toFixed(2)) : null) ??
-          (left === undefined ? extractPotentialProfitFromText(row.deliveryText ?? '') : null) ??
+          (left === undefined && !open.length ? extractPotentialProfitFromText(row.deliveryText ?? '') : null) ??
           (stake !== null && odd !== null ? Number((stake * odd - stake).toFixed(2)) : null),
         link: link && slipUrl(link, houseName, slipStake, odd),
         calcLink: extractCalcLinkFromEntities(row.text, row.entities),
@@ -580,6 +632,13 @@ export class TipsService {
 
   async dismissTip(tipId: number, userId: number) {
     return this.tipsRepository.dismiss(tipId as TipId, userId as UserId);
+  }
+
+  /** Devolve a tip pra fila; a que tem aposta não estava descartada, e o card dela fica como está. */
+  async undismissFromApp(tipId: number, userId: number) {
+    await this.undismissTip(tipId, userId);
+    if (await this.betService.findBetByTip(tipId, userId)) return;
+    await this.deliverySync.sync({ id: userId }, tipId, { kind: 'pendente' });
   }
 
   async isDismissed(tipId: number, userId: number) {

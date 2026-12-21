@@ -20,7 +20,7 @@ const SLIP_PARAM = 'tk';
 function stakeForSlip(text: string): number | null {
   const total = extractRecommendedStakeFromText(text);
   if (total === null || total <= 0) return null;
-  const part = text.match(/^\s*👥 \d+ contas · R\$ ([\d.]+,\d{2})/mu)?.[1];
+  const part = text.match(/^\s*👥 \d+ contas · [^\n]*?R\$ ([\d.]+,\d{2})/mu)?.[1];
   const first = part ? Number(part.replace(/\./g, '').replace(',', '.')) : null;
   return first ? Math.min(first, total) : total;
 }

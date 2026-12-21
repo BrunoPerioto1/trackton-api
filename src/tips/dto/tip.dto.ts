@@ -116,6 +116,31 @@ export class PlanilharTipDto {
   @ArrayMaxSize(10)
   @Type(() => PlanilharAccountDto)
   accounts?: PlanilharAccountDto[];
+
+  @ApiPropertyOptional({
+    type: [PlanilharAccountDto],
+    description:
+      'Contas que ainda faltam apostar: a tip segue pendente com elas. Planilha depois com outra chamada, mandando só a conta em `accounts`.',
+  })
+  @IsOptional()
+  @ValidateNested({ each: true })
+  @ArrayMaxSize(10)
+  @Type(() => PlanilharAccountDto)
+  pendingAccounts?: PlanilharAccountDto[];
+}
+
+export class TipAccountDto {
+  @ApiProperty()
+  accountId!: number;
+
+  @ApiProperty()
+  name!: string;
+
+  @ApiProperty()
+  stake!: number;
+
+  @ApiProperty({ description: 'Ainda falta planilhar nesta conta' })
+  pending!: boolean;
 }
 
 export class TipAltHouseDto {
@@ -244,6 +269,14 @@ export class TipItemDto {
   accountCount!: number;
 
   @ApiProperty({
+    type: [TipAccountDto],
+    nullable: true,
+    description:
+      'Contas da aposta dividida desta tip. Com alguma pendente a tip segue na fila, e a stake recomendada é só o que falta.',
+  })
+  accounts!: TipAccountDto[] | null;
+
+  @ApiProperty({
     nullable: true,
     description:
       'Stake recomendada para este usuário (banca × % da tip, limitada pelo 🚦)',
@@ -296,6 +329,9 @@ export class TipsSummaryDto {
 
   @ApiProperty()
   caidas!: number;
+
+  @ApiProperty({ description: 'Contas que faltam nas tips planilhadas só em parte' })
+  pendingAccounts!: number;
 
   @ApiProperty({
     description: 'Soma das stakes recomendadas das tips pendentes',
