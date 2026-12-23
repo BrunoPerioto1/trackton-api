@@ -1,8 +1,9 @@
+import { montaPernas, SettlementLeg } from './legs';
 import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { compare, ESCOPO_PT, handicap, unknown, validCount, validScore } from './market-evaluators';
 import { normalize, teamPick } from './market-parser';
 import { LIMITE_DO_CANAL } from './market-conditions';
-import { Condition, Evaluation, EvaluationContext, FinalScore, ParseResult, Reason, Scope, Teams } from './settlement.types';
+import { Condition, Decided, Evaluation, EvaluationContext, FinalScore, ParseResult, Reason, Scope, Teams } from './settlement.types';
 
 // Basquete. Regras das casas, decididas em 2026-12-08:
 // - vencedor, total, handicap e props de jogador contam a prorrogação, mesmo
@@ -204,7 +205,7 @@ function pernasAntesDoCorte(market: string, teams: Teams): Condition[] {
 }
 
 const result = (s: FinalScore) => (s.home === s.away ? 'DRAW' : s.home > s.away ? 'HOME' : 'AWAY');
-const decided = (won: boolean, text: string): Evaluation => ({ outcome: won ? 'WON' : 'LOST', text });
+const decided = (won: boolean, text: string): Decided => ({ outcome: won ? 'WON' : 'LOST', text });
 const chave = (s: string) => normalize(s).replace(/['’`.]/g, '').replace(/[^a-z0-9]+/g, ' ').replace(/\b(?:jr|sr|ii|iii|iv)\b/g, '').replace(/\s+/g, ' ').trim();
 
 function placar(scope: Scope, ctx: EvaluationContext): FinalScore | null {
@@ -245,7 +246,10 @@ export function evaluateBasketball(c: Condition, ctx: EvaluationContext): Evalua
       // Sem roubos/tocos no dado, só dá pra afirmar o "sim" com 2 das 3 principais.
       const dois = vals.filter(v => v !== null && v >= 10).length >= 2;
       if (!dois && vals.some(v => v === null)) return unknown('estatística do duplo-duplo indisponível');
-      return decided(dois === c.expected, `${nome}: ${vals.map((v, i) => `${v ?? '?'} ${['pts', 'reb', 'ast', 'rb', 'tocos'][i]}`).join(', ')}`);
+      return {
+        ...decided(dois === c.expected, `${nome}: ${vals.map((v, i) => `${v ?? '?'} ${['pts', 'reb', 'ast', 'rb', 'tocos'][i]}`).join(', ')}`),
+        values: vals.flatMap((value, i) => (value === null ? [] : [{ unit: ['points', 'rebounds', 'assists', 'steals', 'blocks'][i], value }])),
+      };
     }
     let total = 0;
     for (const m of c.metric!.split('+')) {
@@ -282,25 +286,27 @@ export function evaluateBasketball(c: Condition, ctx: EvaluationContext): Evalua
   }
 }
 
-export interface BasketballSettlement { resultId: ResultIdEnum | null; reason: Reason | null; explanation: string }
+export interface BasketballSettlement { resultId: ResultIdEnum | null; reason: Reason | null; explanation: string; legs?: SettlementLeg[] }
 export function settleBasketball(market: string, teams: Teams, ctx: EvaluationContext): BasketballSettlement {
   const parsed = parseBasketball(market, teams);
   if (!parsed.ok) {
     if (parsed.reason === 'MERCADO_TRUNCADO') {
-      const perdidas = pernasAntesDoCorte(market, teams).map(c => evaluateBasketball(c, ctx)).filter(o => o.outcome === 'LOST');
-      if (perdidas.length) return { resultId: ResultIdEnum.LOST, reason: null, explanation: `${perdidas.map(o => o.text).join('; ')}; texto cortado pelo canal, mas uma perna completa já perdeu` };
+      const lidas = pernasAntesDoCorte(market, teams), avaliadas = lidas.map(c => evaluateBasketball(c, ctx));
+      const perdidas = avaliadas.filter(o => o.outcome === 'LOST');
+      if (perdidas.length) return { resultId: ResultIdEnum.LOST, reason: null, explanation: `${perdidas.map(o => o.text).join('; ')}; texto cortado pelo canal, mas uma perna completa já perdeu`, legs: montaPernas(lidas, avaliadas, ctx) };
     }
     return { resultId: null, reason: parsed.reason, explanation: parsed.detail };
   }
   const outcomes = parsed.conditions.map(c => evaluateBasketball(c, ctx));
+  const legs = montaPernas(parsed.conditions, outcomes, ctx);
   const explanation = outcomes.map(o => o.text).join('; ');
-  if (outcomes.some(o => o.outcome === 'LOST')) return { resultId: ResultIdEnum.LOST, reason: null, explanation };
+  if (outcomes.some(o => o.outcome === 'LOST')) return { resultId: ResultIdEnum.LOST, reason: null, explanation, legs };
   const missing = outcomes.find(o => o.outcome === 'UNKNOWN');
-  if (missing?.outcome === 'UNKNOWN') return { resultId: null, reason: missing.reason, explanation };
+  if (missing?.outcome === 'UNKNOWN') return { resultId: null, reason: missing.reason, explanation, legs };
   const meia = outcomes.find(o => o.outcome === 'HALF_WON' || o.outcome === 'HALF_LOST');
-  if (meia && outcomes.length > 1) return { resultId: null, reason: 'PERNA_ANULADA', explanation: `odd ajustada não calculada: ${explanation}` };
-  if (meia) return { resultId: meia.outcome === 'HALF_WON' ? ResultIdEnum.HALF_WON : ResultIdEnum.HALF_LOST, reason: null, explanation };
-  if (outcomes.length > 1 && outcomes.some(o => o.outcome === 'VOID')) return { resultId: null, reason: 'PERNA_ANULADA', explanation: `odd ajustada não calculada: ${explanation}` };
-  if (outcomes.some(o => o.outcome === 'VOID')) return { resultId: ResultIdEnum.CANCELED, reason: null, explanation };
-  return { resultId: ResultIdEnum.WON, reason: null, explanation };
+  if (meia && outcomes.length > 1) return { resultId: null, reason: 'PERNA_ANULADA', explanation: `odd ajustada não calculada: ${explanation}`, legs };
+  if (meia) return { resultId: meia.outcome === 'HALF_WON' ? ResultIdEnum.HALF_WON : ResultIdEnum.HALF_LOST, reason: null, explanation, legs };
+  if (outcomes.length > 1 && outcomes.some(o => o.outcome === 'VOID')) return { resultId: null, reason: 'PERNA_ANULADA', explanation: `odd ajustada não calculada: ${explanation}`, legs };
+  if (outcomes.some(o => o.outcome === 'VOID')) return { resultId: ResultIdEnum.CANCELED, reason: null, explanation, legs };
+  return { resultId: ResultIdEnum.WON, reason: null, explanation, legs };
 }

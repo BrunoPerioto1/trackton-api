@@ -1,3 +1,4 @@
+import type { SettlementLeg } from '../legs';
 import { ApiProperty } from '@nestjs/swagger';
 import { ArrayNotEmpty, IsArray, IsInt } from 'class-validator';
 import { ResultIdEnum } from '../../bet/dto/result-id.enum';
@@ -54,6 +55,12 @@ export class SettlementSuggestionDto {
     description: 'Como o sistema chegou nesse resultado.',
   })
   explanation!: string;
+
+  @ApiProperty({
+    nullable: true,
+    description: 'Cada seleção avaliada, com os números que a tela desenha. Formato em settlement/legs.ts.',
+  })
+  legs!: SettlementLeg[] | null;
 
   @ApiProperty({ example: 2, nullable: true })
   homeScore!: number | null;

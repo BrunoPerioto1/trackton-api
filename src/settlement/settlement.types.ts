@@ -62,7 +62,9 @@ export interface SettlementContext extends Facts {
 }
 export interface EvaluationContext extends SettlementContext { score: FinalScore | null; teams: Teams }
 // HALF_*: linha asiatica de quarto (1.25, -0.75), metade da aposta em cada linha vizinha.
-export type Evaluation = { outcome: 'WON' | 'LOST' | 'VOID' | 'HALF_WON' | 'HALF_LOST'; text: string } | { outcome: 'UNKNOWN'; reason: Reason; text: string };
+// value/values: os números que decidiram, só pra Conferência desenhar (legs.ts).
+export type Decided = { outcome: 'WON' | 'LOST' | 'VOID' | 'HALF_WON' | 'HALF_LOST'; text: string; value?: number; values?: { unit: string; value: number }[] };
+export type Evaluation = Decided | { outcome: 'UNKNOWN'; reason: Reason; text: string };
 export interface MarketDefinition {
   normalizedMarket: string;
   aliases: readonly string[];

@@ -1,3 +1,4 @@
+import { SettlementLeg } from '../../settlement/legs';
 import { Inject, Injectable } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
 import {
@@ -352,6 +353,7 @@ export class SettlementRepository {
       suggestedResultId: number | null;
       reason: string | null;
       explanation: string;
+      legs: SettlementLeg[] | null;
       homeScore: number | null;
       awayScore: number | null;
     }[],
@@ -362,6 +364,8 @@ export class SettlementRepository {
       .values(
         suggestions.map((s) => ({
           ...s,
+          // O driver pg manda array JS como array do Postgres, nao como jsonb.
+          legs: s.legs && JSON.stringify(s.legs),
           // Relogio do banco, nao do Node. As colunas sao `timestamp without
           // time zone`: o pg grava `new Date()` na hora local da maquina
           // (UTC-3 em Sao Paulo), enquanto `event_results.fetched_at` e o
@@ -382,6 +386,7 @@ export class SettlementRepository {
           suggestedResultId: eb.ref('excluded.suggestedResultId'),
           reason: eb.ref('excluded.reason'),
           explanation: eb.ref('excluded.explanation'),
+          legs: eb.ref('excluded.legs'),
           homeScore: eb.ref('excluded.homeScore'),
           awayScore: eb.ref('excluded.awayScore'),
           computedAt: eb.ref('excluded.computedAt'),
@@ -432,6 +437,7 @@ export class SettlementRepository {
         's.betId as betId',
         's.suggestedResultId as suggestedResultId',
         's.explanation as explanation',
+        's.legs as legs',
         's.reason as reason',
         's.homeScore as homeScore',
         's.awayScore as awayScore',

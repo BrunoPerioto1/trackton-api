@@ -16,6 +16,7 @@
 // "Mais de 9.5 - Escanteios" — pela posição, quando há uma seleção por jogo.
 // Seleção que não dá pra ligar a jogo nenhum não vira chute: fica sem proposta.
 
+import { SettlementLeg } from './legs';
 import { ResultIdEnum } from '../bet/dto/result-id.enum';
 import { extractConfrontos, splitConfronto } from '../bet/event-matching';
 import { labels, normalize } from './market-parser';
@@ -244,28 +245,36 @@ export function settleMultiEvent(game: string, market: string, legs: readonly Ev
     return partes.length === jogos.length && leituras[i]?.ok ? i : null;
   }
 
+  // Seleção de uma condição só leva o texto da própria aposta como título.
+  const selecoes: SettlementLeg[] = avaliadas.flatMap((a, i): SettlementLeg[] => {
+    const game = a.posicao === null ? null : a.jogo;
+    const pernas = a.resultado.legs;
+    if (!pernas?.length) return [{ outcome: 'UNKNOWN', title: partes[i], text: a.resultado.explanation, game, visual: null }];
+    return pernas.map((l) => ({ ...l, title: pernas.length === 1 ? partes[i] : l.title, game }));
+  });
+
   const linha = (a: Avaliada) => `${a.jogo}: ${a.resultado.explanation}`;
 
   // Múltipla perde quando QUALQUER perna perde, mesmo com outra indefinida.
   const perdidas = avaliadas.filter((a) => a.resultado.resultId === ResultIdEnum.LOST);
-  if (perdidas.length) return { resultId: ResultIdEnum.LOST, reason: null, explanation: perdidas.map(linha).join('; ') };
+  if (perdidas.length) return { resultId: ResultIdEnum.LOST, reason: null, explanation: perdidas.map(linha).join('; '), legs: selecoes };
 
   const explicacao = avaliadas.map(linha).join('; ');
   const indefinida = avaliadas.find((a) => a.resultado.resultId === null);
-  if (indefinida) return undecided(indefinida.resultado.reason ?? 'MERCADO_NAO_RECONHECIDO', explicacao);
+  if (indefinida) return { ...undecided(indefinida.resultado.reason ?? 'MERCADO_NAO_RECONHECIDO', explicacao), legs: selecoes };
 
   // GANHOU exige todo jogo com seleção: jogo sem seleção ligada é perna que o
   // texto não mostrou, e ganhar sem ela seria inventar.
   const cobertos = new Set(avaliadas.map((a) => a.posicao));
   const semSelecao = jogos.find((_, k) => !cobertos.has(k));
-  if (semSelecao) return undecided('COMBINADA_NAO_SEPARADA', `${semSelecao.confronto}: nenhuma seleção ligada a este jogo; ${explicacao}`);
+  if (semSelecao) return { ...undecided('COMBINADA_NAO_SEPARADA', `${semSelecao.confronto}: nenhuma seleção ligada a este jogo; ${explicacao}`), legs: selecoes };
 
   // Perna meio ganha/perdida (linha asiatica de quarto): odd ajustada nao calculada.
   if (avaliadas.some((a) => a.resultado.resultId === ResultIdEnum.HALF_WON || a.resultado.resultId === ResultIdEnum.HALF_LOST)) {
-    return undecided('PERNA_ANULADA', `perna com meio resultado (linha asiática), odd ajustada não calculada: ${explicacao}`);
+    return { ...undecided('PERNA_ANULADA', `perna com meio resultado (linha asiática), odd ajustada não calculada: ${explicacao}`), legs: selecoes };
   }
   if (avaliadas.some((a) => a.resultado.resultId === ResultIdEnum.CANCELED)) {
-    return undecided('PERNA_ANULADA', `odd ajustada não calculada: ${explicacao}`);
+    return { ...undecided('PERNA_ANULADA', `odd ajustada não calculada: ${explicacao}`), legs: selecoes };
   }
-  return { resultId: ResultIdEnum.WON, reason: null, explanation: explicacao };
+  return { resultId: ResultIdEnum.WON, reason: null, explanation: explicacao, legs: selecoes };
 }

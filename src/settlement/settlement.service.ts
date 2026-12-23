@@ -107,6 +107,7 @@ export class SettlementService {
           suggestedResultId: settlement.resultId,
           reason: settlement.reason,
           explanation: settlement.explanation,
+          legs: settlement.legs ?? null,
           // Placar de um jogo so' enganaria numa multipla: a frase ja' traz o
           // placar de cada perna.
           homeScore: null,
@@ -139,6 +140,7 @@ export class SettlementService {
         suggestedResultId: settlement.resultId,
         reason: settlement.reason,
         explanation: settlement.explanation,
+        legs: settlement.legs ?? null,
         homeScore: bet.homeScore,
         awayScore: bet.awayScore,
       };
@@ -237,6 +239,7 @@ export class SettlementService {
       eventStartAt: row.eventStartAt,
       suggestedResultId: row.suggestedResultId as ResultIdEnum,
       explanation: row.explanation,
+      legs: row.legs,
       homeScore: row.homeScore,
       awayScore: row.awayScore,
     }));

@@ -1,7 +1,7 @@
-import { Condition, Evaluation, EvaluationContext, FinalScore, Reason, Scope } from './settlement.types';
+import { Condition, Decided, Evaluation, EvaluationContext, FinalScore, Reason, Scope } from './settlement.types';
 import { normalize } from './market-parser';
 export const unknown = (text: string, reason: Reason = 'DADO_INDISPONIVEL'): Evaluation => ({ outcome: 'UNKNOWN', reason, text });
-const decided = (won: boolean, text: string): Evaluation => ({ outcome: won ? 'WON' : 'LOST', text });
+const decided = (won: boolean, text: string): Decided => ({ outcome: won ? 'WON' : 'LOST', text });
 export const validCount = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 export const validScore = (s: FinalScore | null | undefined): s is FinalScore => !!s && validCount(s.home) && validCount(s.away);
 const result = (s: FinalScore) => s.home === s.away ? 'DRAW' : s.home > s.away ? 'HOME' : 'AWAY';
@@ -34,10 +34,10 @@ const MEIA_PT: Record<string, string> = { HALF_WON: ', meio ganho (linha asiáti
 export function compare(value: number, c: Condition, text: string): Evaluation {
   if (c.operator !== 'AT_LEAST' && isQuarter(c.line)) {
     const outcome = asiatico(c.line!, (l) => (value === l ? 'VOID' : (c.operator === 'UNDER' ? value < l : value > l) ? 'WON' : 'LOST'));
-    return { outcome, text: `${text}${MEIA_PT[outcome]}` };
+    return { outcome, value, text: `${text}${MEIA_PT[outcome]}` };
   }
-  if (value === c.line && c.operator !== 'AT_LEAST') return { outcome: 'VOID', text: `${text}, exatamente a linha ${c.line}` };
-  return decided(c.operator === 'UNDER' ? value < c.line! : c.operator === 'AT_LEAST' ? value >= c.line! : value > c.line!, text);
+  if (value === c.line && c.operator !== 'AT_LEAST') return { outcome: 'VOID', value, text: `${text}, exatamente a linha ${c.line}` };
+  return { ...decided(c.operator === 'UNDER' ? value < c.line! : c.operator === 'AT_LEAST' ? value >= c.line! : value > c.line!, text), value };
 }
 // Handicap (gols ou escanteios): diferenca do lado escolhido mais a linha.
 export function handicap(diffSemLinha: number, line: number, text: string): Evaluation {

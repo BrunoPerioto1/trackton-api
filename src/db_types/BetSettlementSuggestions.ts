@@ -1,4 +1,5 @@
 import type { ColumnType, Insertable, Selectable, Updateable } from 'kysely';
+import type { SettlementLeg } from '../settlement/legs';
 import type { BetId } from './Bet';
 
 // Resultado proposto pela liquidacao automatica, aguardando confirmacao na
@@ -11,6 +12,8 @@ export default interface BetSettlementSuggestionsTable {
   reason: ColumnType<string | null, string | null, string | null>;
   // Frase mostrada na tela: "3 gols no jogo, mais de 2.5".
   explanation: ColumnType<string | null, string | null, string | null>;
+  // jsonb: grava como texto JSON, le ja' como objeto.
+  legs: ColumnType<SettlementLeg[] | null, string | null | undefined, string | null>;
   homeScore: ColumnType<number | null, number | null, number | null>;
   awayScore: ColumnType<number | null, number | null, number | null>;
   computedAt: ColumnType<Date, Date | undefined, Date>;
