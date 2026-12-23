@@ -308,6 +308,19 @@ export class BetRepository {
           .leftJoin("betResults as br", "br.betId", "b.id")
           .leftJoin("bettingHouses as bh", "bh.id", "b.houseId")
       .leftJoin("results as r", "r.id", "br.resultId")
+      .leftJoin("eventResults as er", (join) =>
+        join
+          .onRef("er.provider", "=", "b.eventProvider")
+          .onRef("er.externalId", "=", "b.eventExternalId"),
+      )
+      .select([
+        "b.tipId",
+        "b.source",
+        "b.sourceType",
+        "er.homeScore",
+        "er.awayScore",
+        cornersTotal.as("corners"),
+      ])
       .select([
         "b.id",
         "b.game",
@@ -528,6 +541,22 @@ export class BetRepository {
     return rows.map((row) => ({ month: row.month, count: Number(row.count), profit: Number(row.profit) }));
   }
 }
+
+// Escanteios do jogo inteiro (tempo normal), só em aposta de escanteio: nas
+// outras o número não interessa. Sem estatística coletada fica null, nunca zero.
+const cornersTotal = sql<number | null>`case when b.market ilike '%escanteio%' then (
+  select sum((s->>'home')::int + (s->>'away')::int)::int
+  from event_facts f
+  cross join lateral jsonb_array_elements(
+    case when jsonb_typeof(f.data_json->'teamStats') = 'array' then f.data_json->'teamStats' else '[]'::jsonb end
+  ) s
+  where f.provider = er.provider
+    and f.external_id = er.external_id
+    and f.fetched_at = er.fetched_at
+    and f.format_version = 1
+    and s->>'metric' = 'corners'
+    and s->>'scope' = 'REGULATION'
+) end`;
 
 type BetListDb = Database & { b: Database["bets"]; br: Database["betResults"] };
 

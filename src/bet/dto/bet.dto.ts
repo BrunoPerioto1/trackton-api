@@ -267,6 +267,24 @@ export class BetItem {
   })
   eventStartAt?: Date | null;
 
+  @ApiPropertyOptional({ description: 'Tip que originou a aposta', nullable: true })
+  tipId?: number | null;
+
+  @ApiPropertyOptional({ description: 'Por onde a aposta entrou: app ou telegram', nullable: true })
+  source?: string | null;
+
+  @ApiPropertyOptional({ description: 'Forma do registro: image, audio, text ou manual', nullable: true })
+  sourceType?: string | null;
+
+  @ApiPropertyOptional({ description: 'Placar do mandante, com o jogo encerrado e coletado', nullable: true })
+  homeScore?: number | null;
+
+  @ApiPropertyOptional({ description: 'Placar do visitante, com o jogo encerrado e coletado', nullable: true })
+  awayScore?: number | null;
+
+  @ApiPropertyOptional({ description: 'Escanteios do jogo, só em aposta de escanteio', nullable: true })
+  corners?: number | null;
+
   @ApiPropertyOptional({
     description: 'Divisão entre as contas da casa (múltiplas contas). null = conta única.',
     nullable: true,

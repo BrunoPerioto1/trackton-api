@@ -24,6 +24,9 @@ export class SettlementSuggestionDto {
   @ApiProperty({ example: 'Mais de 2.5 - Total de gols' })
   market!: string;
 
+  @ApiProperty({ example: 'Br365', nullable: true })
+  houseName!: string | null;
+
   @ApiProperty({ example: 50 })
   stake!: number;
 

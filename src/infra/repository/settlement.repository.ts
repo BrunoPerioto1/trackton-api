@@ -409,6 +409,7 @@ export class SettlementRepository {
         .onRef('er.provider', '=', 'bets.eventProvider')
         .onRef('er.externalId', '=', 'bets.eventExternalId'))
       .leftJoin(this.legsFetched().as('legs'), (join) => join.onRef('legs.betId', '=', 'bets.id'))
+      .leftJoin('bettingHouses as bh', 'bh.id', 'bets.houseId')
       .where('bets.userId', '=', userId)
       .where('betResults.resultId', '=', ResultIdEnum.PENDING as ResultId)
       .where('s.dismissedAt', 'is', null)
@@ -440,6 +441,7 @@ export class SettlementRepository {
         'bets.stake as stake',
         'bets.odd as odd',
         'bets.eventStartAt as eventStartAt',
+        'bh.name as houseName',
       ])
       .orderBy('bets.eventStartAt', 'desc')
       .execute();
