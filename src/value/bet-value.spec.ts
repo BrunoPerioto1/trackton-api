@@ -447,3 +447,57 @@ it('esporte e legenda', () => {
   for (const legenda of ['valebet', '99play', 'Vai de Bet', undefined])
     expect(isValueCaption(legenda)).toBe(false);
 });
+
+describe('print da casa que separa os times com traço', () => {
+  const AGORA = new Date('2026-12-20T12:00:00Z');
+  const quadro = groupMatches([
+    ...eventos,
+    jogo(20, 'Bandirmaspor', 'Genclerbirligi', {
+      periods: {
+        num_0: {
+          status: 'open',
+          money_line: { home: 5.2, draw: 3.9, away: 1.6 },
+        },
+        num_8: {
+          status: 'open',
+          money_line: { home: 3.5, draw: null, away: 1.3 },
+        },
+      },
+    }),
+  ]);
+  const aposta = (game: string, market: string) =>
+    checkBetValue({ game, market, sport: 'Futebol', odd: 5.64 }, quadro, AGORA);
+  const JOGO = 'Bandırmaspor - Gençlerbirliği SK';
+
+  it('acha o jogo e usa o preço de quem se classifica', () => {
+    const r = aposta(JOGO, 'Bandırmaspor se classifica');
+    expect(r.ok && r.value.fairOdd).toBeCloseTo(
+      1 / removeMargin([3.5, 1.3])![0],
+      5,
+    );
+  });
+
+  it('não confunde classificar com vencer no tempo normal', () => {
+    const r = aposta(JOGO, 'Bandırmaspor - Resultado final');
+    expect(r.ok && r.value.fairOdd).toBeCloseTo(
+      1 / removeMargin([5.2, 3.9, 1.6])![0],
+      5,
+    );
+  });
+
+  it('jogo sem esse mercado fica sem preço, em vez de usar o do tempo normal', () => {
+    expect(aposta('Napoli - Torino', 'Napoli se classifica')).toMatchObject({
+      ok: false,
+      reason: 'SEM_PRECO',
+    });
+  });
+
+  it('com dois traços não adivinha onde separar', () => {
+    expect(
+      aposta(
+        'Turquia - Bandirmaspor - Genclerbirligi',
+        'Mais de 2.5 - Total de gols',
+      ),
+    ).toMatchObject({ ok: false, reason: 'JOGO' });
+  });
+});

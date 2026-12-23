@@ -60,10 +60,11 @@ export type BetValue =
  * chutado: uma perna sem preço derruba a múltipla inteira.
  */
 export function checkBetValue(
-  bet: BetToCheck,
+  printed: BetToCheck,
   board: readonly PinnacleMatch[],
   now = new Date(),
 ): BetValue {
+  const bet = { ...printed, game: withVersus(printed) };
   const confrontos = extractConfrontos(bet.game, bet.market);
   const multi = confrontos.length > 1;
   const found = findMatches(confrontos, board, now);
@@ -126,6 +127,19 @@ export function checkBetValue(
     margin: comboMargin + (exactScore ? CORRECT_SCORE_ERROR : 0) || undefined,
     estimated: comboMargin > 0,
   };
+}
+
+/**
+ * Tem casa que imprime "Time A - Time B". Só troca o traço por "x" quando nada
+ * ali foi lido como confronto e cada jogo tem um traço só: com dois, não dá
+ * pra saber qual separa os times.
+ */
+function withVersus({ game, market }: BetToCheck): string {
+  if (extractConfrontos(game, market).length) return game;
+  const games = game.split(/\s+\/\s+/).map((g) => g.split(/\s+[-–—]\s+/));
+  return games.every((sides) => sides.length === 2)
+    ? games.map((sides) => sides.join(' x ')).join(' / ')
+    : game;
 }
 
 // Quanto o consenso de outras casas costuma errar contra a Pinnacle (p90).

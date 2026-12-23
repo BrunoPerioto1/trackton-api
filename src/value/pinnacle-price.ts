@@ -101,6 +101,9 @@ const PERIOD: Record<Scope, string> = {
   FIRST_HALF: 'num_1',
   SECOND_HALF: 'num_2',
 };
+// Quem passa de fase no futebol, com prorrogação e pênaltis: só vem em jogo de
+// copa e só com os dois times, sem empate (46 de 414 jogos em 23/12/2026).
+const TO_QUALIFY = 'num_8';
 // No hóquei o num_0 conta a prorrogação, e o tempo regulamentar vem no num_6.
 const HOCKEY_PERIOD: Partial<Record<Scope, string>> = {
   REGULATION: 'num_6',
@@ -138,6 +141,10 @@ export function fairProbability(
       return c.pick ? threeWay(period, [c.pick]) : null;
     case 'DUPLA_CHANCE':
       return c.picks ? threeWay(period, c.picks) : null;
+    case 'CLASSIFICA':
+      return c.side && !hockey
+        ? twoWay(open(match.periods[TO_QUALIFY]), c.side)
+        : null;
     case 'BB_VENCEDOR':
     case 'AF_VENCEDOR':
     case 'SETS_VENCEDOR':

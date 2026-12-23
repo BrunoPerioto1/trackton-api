@@ -220,6 +220,7 @@ export function detectPotentialDuplicate(
 export const FORMATOS_DE_MERCADO: readonly (readonly [string, string])[] = [
   ['vitória / empate', 'Flamengo - Resultado final'],
   ['empate', 'Empate - Resultado final'],
+  ['passar de fase ("Para se qualificar", "To qualify", "Avança"; nunca é Resultado final, porque conta prorrogação e pênaltis)', 'Flamengo se classifica'],
   ['dupla chance', 'Flamengo ou Empate - Dupla chance'],
   ['empate anula (DNB)', 'Flamengo +0 - Handicap asiático'],
   ['handicap', 'Flamengo -1.5 - Handicap'],
