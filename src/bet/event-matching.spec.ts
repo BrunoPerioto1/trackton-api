@@ -200,6 +200,23 @@ describe('matchEvent', () => {
   });
 });
 
+describe('"Bilbao" sozinho', () => {
+  const jogos = [
+    evento('20', 'Athletic Club', 'Real Betis', '2026-12-21T20:00:00Z'),
+    evento('21', 'Surne Bilbao Basket', 'Real Betis Baloncesto', '2026-12-21T18:00:00Z', { sport: 'Basketball', homeShort: 'Bilbao Basket' }),
+  ];
+
+  it('e o Athletic no futebol e o Bilbao Basket no basquete', () => {
+    expect(matchEvent('Bilbao x Betis', '', jogos, 'Futebol')?.externalId).toBe('20');
+    expect(matchEvent('Betis x Bilbao', '', jogos, 'Futebol')?.externalId).toBe('20');
+    expect(matchEvent('Bilbao x Betis', '', jogos, 'Basquete')?.externalId).toBe('21');
+  });
+
+  it('a busca no banco traz os dois nomes', () => {
+    expect(paresDeBusca([{ game: 'Bilbao x Betis' }])).toEqual([[['bil', 'ath'], ['bet']]]);
+  });
+});
+
 describe('paresDeBusca', () => {
   it('um par por confronto: inicio das palavras de cada lado, sem acento', () => {
     const pares = paresDeBusca([

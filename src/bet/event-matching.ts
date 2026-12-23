@@ -312,6 +312,18 @@ const ALIASES_FEMININO: Record<string, string> = {
   'olympique lyonnais': 'ol lyonnes',
 };
 
+// Cidade sozinha que tambem e' outro time: "Bilbao" e' o Athletic no futebol e
+// o Bilbao Basket no basquete. Aqui o nome escrito continua valendo e o apelido
+// entra como segunda leitura; a pontuacao escolhe a que tem jogo.
+const ALIASES_ALTERNATIVOS: Record<string, string> = {
+  bilbao: 'athletic',
+};
+
+function leituras(nome: string): string[] {
+  const outra = ALIASES_ALTERNATIVOS[normalizeTeamName(nome)];
+  return outra ? [nome, outra] : [nome];
+}
+
 // NFD so separa acento de letra base. Estas sao letras proprias do alfabeto —
 // nao decompoem, e a limpeza de `[^a-z0-9 ]` as apagaria, partindo o nome em
 // dois tokens ("Kobenhavn" virava "k benhavn" e nao casava com nada).
@@ -656,6 +668,11 @@ function matchConfronto(
   referencia?: Referencia,
 ): EventMatch | null {
   const achados = splitCandidatos(confronto)
+    .flatMap(({ home, away }) =>
+      leituras(home).flatMap((h) =>
+        leituras(away).map((a) => ({ home: h, away: a })),
+      ),
+    )
     .map((lados) => matchLados(lados, preparo, referencia))
     .filter((m): m is EventMatch => m !== null)
     .sort((a, b) => b.confidence - a.confidence);
@@ -896,8 +913,8 @@ export function paresDeBusca(
 ): ParDeBusca[] {
   const termos = (nome: string) => [
     ...new Set(
-      normalizeTeamName(nome)
-        .split(' ')
+      leituras(nome)
+        .flatMap((leitura) => normalizeTeamName(leitura).split(' '))
         .filter((token) => token.length >= PREFIXO)
         .map((token) => token.slice(0, PREFIXO)),
     ),
