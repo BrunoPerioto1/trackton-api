@@ -5,6 +5,7 @@ from settlement_adapter import (
     normalize_basketball_lineups,
     FactsConfig,
     contar_gols_contra,
+    corrigir_amarelos,
     normalize_card_points,
     player_card_points,
     SofascoreFactsCollector,
@@ -423,10 +424,44 @@ class CardPointsTests(unittest.TestCase):
     def test_extra_time_card_does_not_count(self):
         self.assertEqual(self.pontos([cartao(105, 'red', True, 1), cartao(50, 'yellow', True, 2)]), (1, 0))
 
-    def test_card_without_player_makes_count_unknown(self):
-        # Banco ou técnico: não sabemos se a casa conta.
-        sem_jogador = {'incidentType': 'card', 'incidentClass': 'yellow', 'time': 60, 'isHome': True, 'manager': {'id': 3}}
-        self.assertEqual(normalize_card_points({'incidents': [cartao(30, 'yellow'), sem_jogador]}), [])
+    def test_card_without_owner_makes_count_unknown(self):
+        sem_dono = {'incidentType': 'card', 'incidentClass': 'yellow', 'time': 60, 'isHome': True}
+        self.assertEqual(normalize_card_points({'incidents': [cartao(30, 'yellow'), sem_dono]}), [])
+
+    def test_manager_card_never_counts(self):
+        for minuto in (-5, 60):
+            tecnico = {'incidentType': 'card', 'incidentClass': 'yellow', 'time': minuto, 'benchTime': 60,
+                       'isHome': True, 'manager': {'id': 3}}
+            self.assertEqual(self.pontos([cartao(30, 'yellow'), tecnico]), (1, 0))
+
+    def test_bench_card_does_not_count(self):
+        # Inter x Lazio (17267085): Floriani Mussolini saiu aos 85 e levou o
+        # amarelo no banco aos 88. Quem levou em campo e saiu depois conta.
+        lances = [cartao(88, 'yellow', True, 1), cartao(70, 'yellow', False, 2), cartao(27, 'yellow', True, 3),
+                  cartao(-5, 'yellow', False, 4, benchTime=88),
+                  {'incidentType': 'substitution', 'time': 75, 'isHome': False, 'playerOut': {'id': 2}}]
+        self.assertEqual(self.pontos(lances), (2, 1))
+        self.assertEqual(player_card_points({'incidents': lances}), {'1': 1, '2': 1, '3': 1})
+
+    def test_negative_minute_without_bench_mark_is_unknown(self):
+        self.assertEqual(normalize_card_points({'incidents': [cartao(-5, 'yellow')]}), [])
+
+    def test_bench_red_keeps_the_feed_complete_and_is_not_a_red_card(self):
+        feed = normalize_incidents({'incidents': [gol(30), cartao(-5, 'red', benchTime=80)]})
+        self.assertTrue(feed['complete'])
+        self.assertEqual({i['type'] for i in feed['items']}, {'GOAL'})
+
+    def test_yellow_cards_drop_the_bench_one(self):
+        linhas = [{'scope': 'REGULATION', 'metric': 'yellowCards', 'home': 1, 'away': 1},
+                  {'scope': 'REGULATION', 'metric': 'corners', 'home': 7, 'away': 4}]
+        em_campo, banco = cartao(20, 'yellow', True, 1), cartao(-5, 'yellow', False, 2, benchTime=88)
+        self.assertEqual(corrigir_amarelos(linhas, {'incidents': [em_campo]}), linhas)
+        novas = {(l['scope'], l['metric']): (l['home'], l['away'])
+                 for l in corrigir_amarelos(linhas, {'incidents': [em_campo, banco]})}
+        self.assertEqual(novas, {('REGULATION', 'corners'): (7, 4), ('REGULATION', 'yellowCards'): (1, 0),
+                                 ('FIRST_HALF', 'yellowCards'): (1, 0), ('SECOND_HALF', 'yellowCards'): (0, 0)})
+        segundo = cartao(70, 'yellowRed', True, 1)
+        self.assertEqual(corrigir_amarelos(linhas, {'incidents': [em_campo, segundo, banco]}), linhas[1:])
 
     def test_unknown_class_makes_count_unknown(self):
         self.assertEqual(normalize_card_points({'incidents': [cartao(30, 'orange')]}), [])

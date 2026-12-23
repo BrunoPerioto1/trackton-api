@@ -427,15 +427,30 @@ def _incident_scope(minuto: int) -> str | None:
 CARD_POINTS = {'yellow': 1, 'red': 2, 'yellowred': 2}
 
 
+def cartao_fora_de_campo(lance: dict) -> bool:
+    """Cartão de técnico, ou de jogador que já não estava em campo (banco).
+
+    Regra da casa, informada pelo usuário em 2026-12-23: esses NUNCA contam. O
+    jogador que levou o cartão em campo e saiu depois conta normalmente. O
+    provider marca o caso com `time` -5 e põe o minuto real em `benchTime`
+    (conferido em 7 jogos, ex.: Inter x Lazio, 17267085). Minuto ausente sem
+    essa marca continua sendo dado ruim, não cartão de banco.
+    """
+    if block(lance.get('manager')) and not block(lance.get('player')):
+        return True
+    minuto = lance.get('time')
+    return type(minuto) is int and minuto < 0 and count(lance.get('benchTime')) is not None
+
+
 def _cartoes_do_tempo_normal(payload: Any) -> list[tuple[str, str, str, bool]] | None:
     """-> (jogador, classe, escopo, é da casa) de cada cartão do tempo normal,
     ou None quando a contagem fica ambígua. Mesmas travas pro time e pro jogador.
 
     Só é chamada com feed de incidentes completo — é o que autoriza zero.
-    Cartão anulado pelo VAR (`rescinded`) não conta. Cartão sem jogador (banco,
-    técnico), classe desconhecida, ou jogador com dois amarelos E expulsão por
-    segundo amarelo (o provider teria registrado o segundo amarelo duas vezes)
-    deixam a contagem ambígua, e o mercado fica sem proposta.
+    Cartão anulado pelo VAR (`rescinded`) ou fora de campo (técnico, banco) não
+    conta. Cartão sem dono, classe desconhecida, ou jogador com dois amarelos E
+    expulsão por segundo amarelo (o provider teria registrado o segundo amarelo
+    duas vezes) deixam a contagem ambígua, e o mercado fica sem proposta.
     """
     lances = block(payload).get('incidents')
     if not isinstance(lances, list):
@@ -446,7 +461,7 @@ def _cartoes_do_tempo_normal(payload: Any) -> list[tuple[str, str, str, bool]] |
     for lance in lances:
         if not isinstance(lance, dict) or str(lance.get('incidentType', '')).lower() != 'card':
             continue
-        if lance.get('rescinded') is True:
+        if lance.get('rescinded') is True or cartao_fora_de_campo(lance):
             continue
         classe = str(lance.get('incidentClass', '')).lower()
         ident = block(lance.get('player')).get('id')
@@ -483,6 +498,31 @@ def normalize_card_points(payload: Any) -> list[dict]:
             pontos[alvo][coluna] += CARD_POINTS[classe]
     return [{'scope': escopo, 'metric': 'cardPoints', 'home': casa, 'away': fora}
             for escopo, (casa, fora) in pontos.items()]
+
+
+def corrigir_amarelos(linhas: list[dict], payload: Any) -> list[dict]:
+    """Tira de 'yellowCards' o amarelo levado fora de campo.
+
+    O /statistics conta o do jogador no banco (Inter x Lazio: 2x2, um deles no
+    banco) e a regra da casa não. Só nesses jogos a contagem passa a sair dos
+    lances. Com segundo amarelo no jogo não dá pra saber se ele entraria na
+    conta de amarelos: fica sem a métrica, e o mercado sem proposta.
+    """
+    lances = block(payload).get('incidents')
+    if not isinstance(lances, list) or not any(
+            isinstance(i, dict) and str(i.get('incidentType', '')).lower() == 'card'
+            and i.get('rescinded') is not True and cartao_fora_de_campo(i) for i in lances):
+        return linhas
+    outras = [linha for linha in linhas if linha['metric'] != 'yellowCards']
+    cartoes = _cartoes_do_tempo_normal(payload)
+    if cartoes is None or any(classe == 'yellowred' for _, classe, _, _ in cartoes):
+        return outras
+    for alvo in ('REGULATION', 'FIRST_HALF', 'SECOND_HALF'):
+        lados = [lado for _, classe, escopo, lado in cartoes
+                 if classe == 'yellow' and alvo in ('REGULATION', escopo)]
+        outras.append({'scope': alvo, 'metric': 'yellowCards',
+                       'home': lados.count(True), 'away': lados.count(False)})
+    return outras
 
 
 def player_card_points(payload: Any) -> dict[str, int] | None:
@@ -568,6 +608,8 @@ def normalize_incidents(payload: Any, desconhecidos: set | None = None) -> dict:
         elif tipo == 'ingamepenalty':
             marcados.append('PENALTY_AWARDED')  # pênalti batido e perdido
         elif tipo == 'card':
+            if cartao_fora_de_campo(lance):
+                continue  # expulsão de técnico ou de quem está no banco
             marcados.append('RED_CARD')
         else:
             completo = False  # tipo desconhecido: não dá pra garantir o feed
@@ -970,6 +1012,8 @@ class SofascoreFactsCollector:
         incidentes = normalize_incidents(feed, novas)
         if incidentes['complete']:
             facts['incidents'] = incidentes
+            if facts.get('teamStats'):
+                facts['teamStats'] = corrigir_amarelos(facts['teamStats'], feed)
             pontos = normalize_card_points(feed)
             if pontos:
                 facts.setdefault('teamStats', []).extend(pontos)
