@@ -562,6 +562,19 @@ export class BetService {
     return bet;
   }
 
+  /**
+   * "Despanilhar" do site: apaga a aposta que a tip gerou. Com resultado
+   * lançado recusa, porque aí já não é clique errado e o lucro mudaria junto.
+   */
+  async unplanTip(tipId: number, userId: number) {
+    const found = await this.findBetByTip(tipId, userId);
+    const bet = found && (await this.betRepository.findById(found.id));
+    if (!bet) throw new NotFoundException('Esta tip não está planilhada.');
+    if (bet.resultId !== null && Number(bet.resultId) !== Number(ResultIdEnum.PENDING))
+      throw new BadRequestException('Essa aposta já tem resultado. Para apagar, exclua em Apostas.');
+    await this.betRepository.delete(bet.id, userId as UserId);
+  }
+
   async deleteBet(betId: number, userId: number) {
     const deleted = await this.betRepository.delete(
       betId as BetId,

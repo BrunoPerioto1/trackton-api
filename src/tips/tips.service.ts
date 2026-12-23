@@ -641,6 +641,14 @@ export class TipsService {
     await this.deliverySync.sync({ id: userId }, tipId, { kind: 'pendente' });
   }
 
+  /** Desfaz o Planilhar: apaga a aposta e devolve a tip (e a cópia no Telegram) para as pendentes. */
+  async unplanFromApp(tipId: number, userId: number) {
+    await this.betService.unplanTip(tipId, userId);
+    // Tip marcada como caiu antes de ser planilhada voltaria pra Caíram.
+    await this.undismissTip(tipId, userId);
+    await this.deliverySync.sync({ id: userId }, tipId, { kind: 'pendente' });
+  }
+
   async isDismissed(tipId: number, userId: number) {
     return this.tipsRepository.isDismissed(tipId as TipId, userId as UserId);
   }

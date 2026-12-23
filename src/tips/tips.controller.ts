@@ -75,6 +75,18 @@ export class TipsController {
     return this.tipsService.planilharTip(id, userId, overrides);
   }
 
+  @Delete(':id/planilhar')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Apaga a aposta da tip (sem resultado) e devolve a tip para as pendentes' })
+  @ApiNoContentResponse({ description: 'Tip devolvida para as pendentes.' })
+  @ApiNotFoundResponse({ description: 'Tip não está planilhada.' })
+  async unplan(
+    @Param('id', ParseIntPipe) id: number,
+    @User('userId') userId: number,
+  ) {
+    await this.tipsService.unplanFromApp(id, userId);
+  }
+
   @Post(':id/dismiss')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Marca a tip como "caiu" (some das pendentes)' })
