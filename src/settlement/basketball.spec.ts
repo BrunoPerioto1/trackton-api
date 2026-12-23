@@ -99,6 +99,12 @@ describe('basquete', () => {
     ['Jalen Brunson · Mais de 9,5 (Assistências)', ResultIdEnum.LOST],
     ['Sabonis mais de 24.5 - Total de assistências + rebotes', ResultIdEnum.WON], // só sobrenome
     ['Domantas Sabonis - Duplo-duplo', ResultIdEnum.WON],
+    ['Domantas Sabonis mais de 0,5 - Duplo-duplo', ResultIdEnum.WON],
+    ['Domantas Sabonis menos de 0,5 - Duplo-duplo', ResultIdEnum.LOST],
+    ['Jalen Brunson mais de 0,5 - Duplo-duplo', ResultIdEnum.LOST],
+    ['Jalen Brunson menos de 0,5 - Duplo-duplo', ResultIdEnum.WON],
+    ['OG Anunoby mais de 0,5 - Duplo-duplo', ResultIdEnum.CANCELED], // desfalque
+    ['Domantas Sabonis mais de 1,5 - Duplo-duplo', null],
     ['Shai Gilgeous-Alexander mais de 1.5 - Roubos de bola', ResultIdEnum.WON],
     ['Jalen Brunson mais de 25.5 - Pontos / Sabonis menos de 0.5 - Tocos', ResultIdEnum.LOST],
     ['Empate - Resultado final', ResultIdEnum.WON], // 95x95 no regulamentar

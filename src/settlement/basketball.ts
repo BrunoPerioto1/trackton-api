@@ -158,9 +158,13 @@ function perna(original: string, teams: Teams): Condition | null {
     return { normalizedMarket: 'BB_HANDICAP', scope, side, line };
   }
   if (/^(?:para fazer um )?duplo[- ]duplo$/.test(label)) {
-    const sim = /^(.+?)(?:\s+(sim|nao))?$/.exec(selection)!;
+    // "mais de 0,5" é o sim e "menos de 0,5" é o não. Outra linha não existe.
+    const linha = SEL_LINHA.exec(selection);
+    if (linha && (!linha[1] || num(linha[3]) !== 0.5)) return null;
+    const sim = /^(.+?)(?:\s+(sim|nao))?$/.exec(linha ? linha[1] : selection)!;
     if (teamPick(sim[1], teams)) return null;
-    return scope === 'FULL_GAME' ? { normalizedMarket: 'BB_DUPLO_DUPLO', scope, participant: sim[1], expected: sim[2] !== 'nao' } : null;
+    const expected = linha ? /^(?:mais|acima|over)$/.test(linha[2]) : sim[2] !== 'nao';
+    return scope === 'FULL_GAME' ? { normalizedMarket: 'BB_DUPLO_DUPLO', scope, participant: sim[1], expected } : null;
   }
 
   const sinal = SEL_SINAL.exec(selection);

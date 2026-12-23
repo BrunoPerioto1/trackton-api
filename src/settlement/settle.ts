@@ -23,7 +23,9 @@ export interface Settlement { resultId: ResultIdEnum | null; reason: Reason | nu
 // vencedor e total de sets), que caíam todos em ESPORTE_FORA_ESCOPO.
 // v12: futebol americano (placar, quartos e props), tênis, e-sports e lutas.
 // v15: múltipla com todos os palpites e depois todos os tipos.
-export const ENGINE_VERSION = '2026-12-19-multipla-tipos-mistos-v15';
+// v16: vôlei com "haverá o Nº set", sets exatos e placar em sets; duplo-duplo
+// escrito com linha ("mais de 0,5").
+export const ENGINE_VERSION = '2026-12-22-sets-duplo-duplo-v16';
 // Múltipla perde quando QUALQUER perna perde. Então PERDEU pode sair mesmo com
 // perna indefinida ou escondida pelo corte do canal — GANHOU nunca: exige todas
 // as pernas vistas e decididas. Em texto cortado a última perna visível é

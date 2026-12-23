@@ -17,7 +17,8 @@ import { Condition, Evaluation, EvaluationContext, FinalScore, ParseResult, Scop
 //   pênaltis, como as casas fazem; no handebol decisão por 7 metros fica pra
 //   conferência, porque a regra da casa varia.
 // - vôlei: o placar é de sets vencidos. Handicap de sets, vencedor e total de
-//   sets. Pontos e sets parciais não são lidos.
+//   sets, número exato de sets, placar em sets e "haverá o Nº set". Pontos e
+//   sets parciais não são lidos.
 // - período/tempo/set parcial não é lido: o parser recusa e a aposta fica na mão.
 export type OutroEsporte = 'hockey' | 'handball' | 'volleyball' | 'american football' | 'tennis' | 'esports' | 'mma';
 const NOMES: Record<string, OutroEsporte> = {
@@ -68,15 +69,33 @@ function volei(text: string, teams: Teams): Condition | null {
     if (!side || Math.abs(line) > 3 || (line * 2) % 1 !== 0) return null;
     return { normalizedMarket: 'SETS_HANDICAP', scope: 'FULL_GAME', side, line };
   }
-  if (/^(?:vencedor|vencedor da partida|vencedor do jogo|vencedor do encontro|moneyline|resultado final|para ganhar)$/.test(label)) {
+  if (/^(?:vencedor|vencedor da partida|vencedor do jogo|vencedor do encontro|moneyline|resultado final|para ganhar)(?: \(sem empate\))?$/.test(label)) {
     const side = teamPick(selection, teams);
     return side ? { normalizedMarket: 'SETS_VENCEDOR', scope: 'FULL_GAME', side } : null;
   }
-  if (/^(?:total de sets|sets totais|numero de sets|numero total de sets)$/.test(label)) {
+  if (/^(?:total de sets|sets totais|numero de sets|numero total de sets)(?: do jogo| da partida)?$/.test(label)) {
     const m = LINHA.exec(selection);
     if (!m || m[1]) return null;
     const line = num(m[3]);
     return line <= 5 && (line * 2) % 1 === 0 ? { normalizedMarket: 'SETS_TOTAL', scope: 'FULL_GAME', operator: operador(m[2]), line } : null;
+  }
+  // "Exatamente 3 sets - Total exato de sets", "3 - Sets exatos".
+  if (/^(?:total exato de sets|sets exatos|numero exato de sets)$/.test(label)) {
+    const m = /^(?:exatamente )?([2-5])(?: sets)?$/.exec(selection);
+    return m ? { normalizedMarket: 'SETS_EXATOS', scope: 'FULL_GAME', line: Number(m[1]) } : null;
+  }
+  // "Haverá o 5º set: Não - Haverá o set": o Nº set só acontece se o jogo passa de N-1.
+  if (/^(?:havera o set|jogo_tem_set)$/.test(label)) {
+    const m = /^havera o ([3-5])o set: (sim|nao)$/.exec(selection);
+    return m ? { normalizedMarket: 'SETS_TOTAL', scope: 'FULL_GAME', operator: m[2] === 'sim' ? 'OVER' : 'UNDER', line: Number(m[1]) - 0.5 } : null;
+  }
+  // "Minas (F) 0 x 3 Sesc RJ Flamengo (F) - Placar em sets": os dois times têm que bater.
+  if (/^(?:placar|resultado) (?:em|de|por) sets$/.test(label)) {
+    const m = /^(.+?)\s+([0-3])\s*x\s*([0-3])\s+(.+)$/.exec(selection);
+    const a = m && teamPick(m[1], teams), b = m && teamPick(m[4], teams);
+    if (!m || !a || !b || a === b) return null;
+    const [x, y] = [Number(m[2]), Number(m[3])];
+    return { normalizedMarket: 'PLACAR_SETS', scope: 'FULL_GAME', home: a === 'HOME' ? x : y, away: a === 'HOME' ? y : x };
   }
   return null;
 }
@@ -117,6 +136,8 @@ export function evaluateOutroEsporte(c: Condition, ctx: EvaluationContext): Eval
       case 'SETS_HANDICAP': return handicap(c.side === 'HOME' ? s.home - s.away : s.away - s.home, c.line!, text);
       case 'SETS_VENCEDOR': return { outcome: (s.home > s.away ? 'HOME' : 'AWAY') === c.side ? 'WON' : 'LOST', text };
       case 'SETS_TOTAL': return compare(s.home + s.away, c, `${s.home + s.away} sets: ${text}`);
+      case 'SETS_EXATOS': return { outcome: s.home + s.away === c.line ? 'WON' : 'LOST', text: `${s.home + s.away} sets: ${text}` };
+      case 'PLACAR_SETS': return { outcome: s.home === c.home && s.away === c.away ? 'WON' : 'LOST', text };
       default: return unknown('avaliador ausente', 'MERCADO_NAO_RECONHECIDO');
     }
   }

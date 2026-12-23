@@ -94,10 +94,33 @@ describe('vôlei', () => {
     ['Al Ahly (F) +1,5 - Handicap de sets', ResultIdEnum.WON],
     ['Al Ahly (F) - Vencedor', ResultIdEnum.LOST],
     ['Zhetysu (F) - Vencedor da partida', ResultIdEnum.WON],
+    ['Zhetysu (F) - Vencedor (sem empate)', ResultIdEnum.WON],
     ['Mais de 3,5 - Total de sets', ResultIdEnum.WON],
+    ['Menos de 4,5 - Total de sets do jogo', ResultIdEnum.LOST],
     ['Menos de 4,5 - Total de sets', ResultIdEnum.LOST], // 5 sets
   ])('%s (2x3)', (market, result) => {
     expect(volei(market, { home: 2, away: 3 }).resultId).toBe(result);
+  });
+
+  it.each([
+    ['Haverá o 5º set: Não - Haverá o set', 2, 3, ResultIdEnum.LOST], // aposta #13308
+    ['Haverá o 5º set: Não - jogo_tem_set', 1, 3, ResultIdEnum.WON],
+    ['Haverá o 5º set: Sim - Haverá o set', 3, 2, ResultIdEnum.WON],
+    ['Haverá o 4º set: Não - Haverá o set', 3, 0, ResultIdEnum.WON],
+    ['Haverá o 4º set: Não - Haverá o set', 3, 1, ResultIdEnum.LOST],
+    ['Haverá o 4º set: Sim - Haverá o set', 2, 3, ResultIdEnum.WON],
+    ['Exatamente 3 sets - Total exato de sets', 3, 0, ResultIdEnum.WON],
+    ['Exatamente 3 sets - Total exato de sets', 3, 1, ResultIdEnum.LOST],
+    ['3 - Sets exatos', 0, 3, ResultIdEnum.WON],
+    ['Al Ahly (F) 0 x 3 Zhetysu (F) - Placar em sets', 0, 3, ResultIdEnum.WON],
+    ['Al Ahly (F) 0 x 3 Zhetysu (F) - Placar em sets', 3, 0, ResultIdEnum.LOST],
+    ['Zhetysu (F) 3 x 0 Al Ahly (F) - Placar em sets', 0, 3, ResultIdEnum.WON], // ordem trocada
+  ])('%s (%ix%i)', (market, home, away, result) => {
+    expect(volei(market, { home, away }).resultId).toBe(result);
+  });
+
+  it.each(['Haverá o 5º set - Haverá o set', 'Haverá o 6º set: Não - Haverá o set', 'Exatamente 3 sets - Total de sets', 'Al Ahly (F) 0 x 3 Outro Time - Placar em sets'])('%s não é lido', (market) => {
+    expect(volei(market, { home: 3, away: 0 }).resultId).toBeNull();
   });
 
   it('placar de sets impossível ou não verificado não decide', () => {
