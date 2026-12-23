@@ -36,8 +36,8 @@ export type BetValue =
       canPush: boolean;
       /** Sem a Pinnacle: de quantos preços de outras casas saiu a justa. */
       quotes?: number;
-      /** EV positivo abaixo disso pode ser só erro da referência. */
-      margin?: number;
+      /** Quanto a justa pode errar. A stake desconta; EV abaixo disso não vale stake. */
+      margin: number;
       /** Combinada do mesmo jogo sem preço pronto: a justa é estimada. */
       estimated?: boolean;
     }
@@ -124,7 +124,8 @@ export function checkBetValue(
     matches: games.map((g) => g.match),
     value,
     canPush: perGame.some((conditions) => conditions?.some(canPush)),
-    margin: comboMargin + (exactScore ? CORRECT_SCORE_ERROR : 0) || undefined,
+    margin:
+      comboMargin + (exactScore ? CORRECT_SCORE_ERROR : 0) || PINNACLE_ERROR,
     estimated: comboMargin > 0,
   };
 }
@@ -142,6 +143,8 @@ function withVersus({ game, market }: BetToCheck): string {
     : game;
 }
 
+// Folga no preço direto da Pinnacle. É escolha de cautela, não medida.
+export const PINNACLE_ERROR = 0.02;
 // Quanto o consenso de outras casas costuma errar contra a Pinnacle (p90).
 const CONSENSUS_ERROR = 0.04;
 

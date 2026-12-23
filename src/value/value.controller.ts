@@ -61,7 +61,7 @@ export class ValueController {
         startsAt: new Date(m.starts).toISOString(),
       })),
       quotes: result.quotes ?? null,
-      marginOfError: result.margin ?? 0,
+      marginOfError: result.margin,
       estimated: result.estimated ?? false,
       canPush: result.canPush,
     };

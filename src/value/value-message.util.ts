@@ -1,4 +1,9 @@
-import type { BetToCheck, BetValue, ValueFailure } from './bet-value';
+import {
+  PINNACLE_ERROR,
+  type BetToCheck,
+  type BetValue,
+  type ValueFailure,
+} from './bet-value';
 import { evaluateValue, kellyStake, type Value } from './odds-math';
 import type { SharpOddsFailure } from './pinnodds.client';
 
@@ -58,6 +63,7 @@ const when = (starts: string) =>
     minute: '2-digit',
   });
 
+/** Kelly com a justa na ponta alta do erro: erro da referência não vira aposta. */
 const cautiousKelly = (odd: number, value: Value, margin: number) =>
   evaluateValue(odd, 1 / (value.fairOdd * (1 + margin)))?.kelly ?? 0;
 
@@ -69,11 +75,12 @@ export function valueMessage(
   const read = `🆚 ${bet.game}\n📌 ${bet.market}\n🏷 ${br(bet.odd)}`;
   if (!result.ok) return `🤷 Sem cálculo\n\n${read}\n\n${failureText(result)}`;
 
-  const { matches, canPush, quotes, margin = 0, estimated } = result;
-  // Na estimada a stake já sai com o erro descontado, e perto da justa não há veredito.
-  const value = estimated
-    ? { ...result.value, kelly: cautiousKelly(bet.odd, result.value, margin) }
-    : result.value;
+  const { matches, canPush, quotes, margin, estimated } = result;
+  const value = {
+    ...result.value,
+    kelly: cautiousKelly(bet.odd, result.value, margin),
+  };
+  // Na estimada o erro vale para os dois lados: perto da justa não há veredito.
   const floor = estimated ? -margin : 0;
   const ev = `EV ${value.ev < 0 ? '-' : '+'}${br(Math.abs(value.ev) * 100, 1)}%`;
   const lines = [
@@ -97,6 +104,14 @@ export function valueMessage(
         : `🎯 ${percent}. Defina a banca: /stake VALOR`,
     );
   }
+  const error = `${br(margin * 100, 1).replace(',0', '')}%`;
+  if (value.kelly > 0)
+    lines.push('', `ℹ️ A stake já desconta ${error} de erro da odd justa.`);
+  else if (value.ev > 0)
+    lines.push(
+      '',
+      `ℹ️ Sem stake: a vantagem não cobre os ${error} de erro da odd justa.`,
+    );
   if (value.ev >= SUSPICIOUS_EV)
     lines.push(
       '',
@@ -112,7 +127,7 @@ export function valueMessage(
       '',
       'ℹ️ A Pinnacle não vende essa combinação pronta: a justa foi estimada com o preço dela para cada seleção.',
     );
-  else if (margin)
+  else if (margin > PINNACLE_ERROR)
     lines.push(
       '',
       `ℹ️ Placar exato tem muitas opções: a justa pode errar uns ${br(margin * 100, 0)}%.`,

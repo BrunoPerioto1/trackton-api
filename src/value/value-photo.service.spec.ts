@@ -111,9 +111,11 @@ describe('print com a legenda "vale"', () => {
     await com.manda();
     expect(com.texto()).toContain('✅ Vale · EV +5,0%');
     expect(com.texto()).toContain('4 preços de outras casas');
+    expect(com.texto()).toContain('já desconta 4% de erro');
     const perto = monta({ slip, consenso: { probability: 0.49, quotes: 4 } });
     await perto.manda();
     expect(perto.texto()).toContain('🟡 No limite · EV +2,9%');
+    expect(perto.texto()).not.toContain('🎯');
     const sem = monta({ slip });
     await sem.manda();
     expect(sem.texto()).toContain('🤷 Sem cálculo');
@@ -141,7 +143,7 @@ describe('POST /value/check', () => {
     expect(r).toMatchObject({
       reason: null,
       quotes: null,
-      marginOfError: 0,
+      marginOfError: 0.02,
       matches: [{ home: 'Cremonese', away: 'Lazio' }],
     });
     expect(r.fairOdd).toBeCloseTo(1.96, 2);

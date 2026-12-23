@@ -73,7 +73,7 @@ export class ValueResultDto {
 
   @ApiProperty({
     description:
-      'EV positivo abaixo disso pode ser só erro da referência (0.04 = 4%)',
+      'Quanto a odd justa pode errar (0.04 = 4%). A stake desconta esse erro',
   })
   marginOfError!: number;
 

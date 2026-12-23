@@ -120,6 +120,26 @@ describe('checkBetValue', () => {
     expect(texto).toMatch(/🎯 R\$ \d+,\d{2} · \d,\d{2}% da banca/);
   });
 
+  it('a stake desconta 2% da justa da Pinnacle, e o EV não', () => {
+    const r = checa();
+    if (!r.ok) throw new Error(r.reason);
+    const limpa = { ...r, value: { fairOdd: 2, ev: 0.05, kelly: 0.0113636 } };
+    const texto = valueMessage(aposta(), limpa, 1000);
+    expect(texto).toContain('✅ Vale · EV +5,0%');
+    expect(texto).toContain('🎯 R$ 6,68');
+    expect(texto).toContain('já desconta 2% de erro');
+  });
+
+  it('vantagem menor que a folga sai no limite e sem stake', () => {
+    const r = checa();
+    if (!r.ok) throw new Error(r.reason);
+    const bet = aposta({ odd: r.value.fairOdd * 1.01 });
+    const texto = valueMessage(bet, checa(bet), 1000);
+    expect(texto).toContain('🟡 No limite · EV +1,0%');
+    expect(texto).toContain('Sem stake');
+    expect(texto).not.toContain('🎯');
+  });
+
   it('abaixo da justa não vale e não recomenda stake', () => {
     const r = checa({ odd: 1.85 });
     const texto = valueMessage(aposta({ odd: 1.85 }), r, 10000);
@@ -375,7 +395,9 @@ describe('checkBetValue', () => {
       const odd = 1.05 / lista[1];
       const bet = aposta({ market: '2:1 - Resultado Correto', odd });
       const r = checkBetValue(bet, board(placares(750)), agora);
-      expect(valueMessage(bet, r, 1000)).toContain('🟡 No limite');
+      const texto = valueMessage(bet, r, 1000);
+      expect(texto).toContain('🟡 No limite');
+      expect(texto).not.toContain('🎯');
     });
   });
 
