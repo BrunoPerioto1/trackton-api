@@ -233,6 +233,7 @@ export class SettlementService {
       betId: row.betId,
       game: row.game,
       market: row.market,
+      sport: row.sport,
       houseName: row.houseName,
       stake: Number(row.stake),
       odd: Number(row.odd),

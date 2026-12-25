@@ -444,6 +444,7 @@ export class SettlementRepository {
         's.computedAt as computedAt',
         'bets.game as game',
         'bets.market as market',
+        'bets.sport as sport',
         'bets.stake as stake',
         'bets.odd as odd',
         'bets.eventStartAt as eventStartAt',
